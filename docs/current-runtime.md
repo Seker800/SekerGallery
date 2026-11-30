@@ -70,4 +70,6 @@ ssh SekerDesign '/usr/local/bin/docker ps --filter name=sekereagle --format "{{.
   此前 `.146` 入口在约 25 小时内被 657 个公网 IP 尝试登录 19,979 次（目标账号 `admin`／`office`／`test1` 均真实存在），未发现成功登录。
   恢复单条：`uci set firewall.<section>.enabled='1'; uci commit firewall; /etc/init.d/firewall reload`。
 - 路由器上仍开放：`5173`（SekerChat）、`8181`（图库）。`9000` 于 2026-11-26 停用；`8092`（百度云，`baiduapp`）已于 2026-11-30 关闭（规则 `pf_company_baidu` 置 `enabled='0'`，防火墙备份 `firewall.bak-20261130-3`），并停止并删除了 `.89` 上的 `baiduapp` 容器；该套件仍安装但处于停止状态，重启后是否自动拉起未验证。`.89` 上的 SekerChat 容器（frontend／backend／minio／postgres）与 `acme-sh-syno` 未受影响。
+- **2026-11-30 公网暴露面收敛完成**：`pf_sekereagle`（WAN 8180 → Mac `.139`，图库搬到群晖后遗留的死转发）置 `enabled='0'`，备份 `firewall.bak-20261130-4`。运行时 `nft` 的 DNAT 链现只剩 `5173 → .89:5173` 与 `8181 → .89:8181` 两条。
+  同次核实：`upnpd` 未配置、无 DMZ、WAN zone `input=REJECT`、forward 链 `policy drop` 且除 IPSec／ISAKMP 外无额外放行（IPv6 入站同样被默认丢弃）。即公网可达的服务只有 Chat 与图库。
 - 2080 NAS 的 `unattended-upgrades` 处于启用状态，夜间升级或重启会导致短暂中断（容器为 `unless-stopped`，会自行恢复）。
