@@ -15,6 +15,7 @@
 | 应用主机 | **2080nas**（192.168.31.175，i9-9900KF 8C/16T，31 GiB，1TB NVMe） |
 | 数据库 | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test` |
 | 对象存储 | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000` |
+| 旧栈残留 | `.146` 上旧 compose 的应用容器均已 `Exited (0)`；**旧 PostgreSQL 已于 2026-11-30 21:58 停止且 `restart=no`，数据卷 `sekereagle-nas-staging_sekereagle_postgres` 保留**，仅作回滚快照（冻结在迁移时刻），不再运行 |
 | 应用镜像 | api／operations／library-reader／share-renderer `sekereagle/api:main-5a67e72f`；web `sekereagle/web:main-22b9e92b`；nas-media `sekereagle/worker:main-176b06e5-cuda`（基于 176b06e5 的直连 CUDA 补丁）；postgres `pgvector/pgvector:0.8.6-pg16`；gateway 与本地 minio 中继 `nginx:1.31-alpine` |
 | 容器 | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO） |
 | 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足） |
