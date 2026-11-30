@@ -69,5 +69,5 @@ ssh SekerDesign '/usr/local/bin/docker ps --filter name=sekereagle --format "{{.
 - **两台群晖的 DSM 公网入口均已关闭（2026-11-30）**：OpenWrt 规则 `pf_ds1552new`（WAN 5003 → `192.168.31.146:5003`）、`pf_yuntai_design`（WAN 5000 → `.89:5000`）、`pf_company_https`（WAN 5001 → `.89:5001`）均置 `enabled='0'`；防火墙配置备份在路由器 `/etc/config/firewall.bak-20261130` 与 `firewall.bak-20261130-2`，两次 `fw4 check` 通过后重载，nft 规则集中 5000／5001／5003 的 DNAT 已消失，图库 8181 返回 200。
   此前 `.146` 入口在约 25 小时内被 657 个公网 IP 尝试登录 19,979 次（目标账号 `admin`／`office`／`test1` 均真实存在），未发现成功登录。
   恢复单条：`uci set firewall.<section>.enabled='1'; uci commit firewall; /etc/init.d/firewall reload`。
-- 路由器上仍开放：`8092`（`.89` 上的百度云服务，实测 200，仍在运行）、`5173`（SekerChat）、`8181`（图库）。`9000` 早在 2026-11-26 已停用。
+- 路由器上仍开放：`5173`（SekerChat）、`8181`（图库）。`9000` 于 2026-11-26 停用；`8092`（百度云，`baiduapp`）已于 2026-11-30 关闭（规则 `pf_company_baidu` 置 `enabled='0'`，防火墙备份 `firewall.bak-20261130-3`），并停止并删除了 `.89` 上的 `baiduapp` 容器；该套件仍安装但处于停止状态，重启后是否自动拉起未验证。`.89` 上的 SekerChat 容器（frontend／backend／minio／postgres）与 `acme-sh-syno` 未受影响。
 - 2080 NAS 的 `unattended-upgrades` 处于启用状态，夜间升级或重启会导致短暂中断（容器为 `unless-stopped`，会自行恢复）。
