@@ -66,5 +66,6 @@ ssh SekerDesign '/usr/local/bin/docker ps --filter name=sekereagle --format "{{.
 - 群晖上旧图库的 11 个容器保持停止状态作为回退通道，稳定后可再决定是否清理。
 - **群晖容器日志驱动（已排查并清理）**：群晖 Container Manager 的默认 Docker 日志驱动是 `db`（实测 `docker info` 为 `LoggingDriver: db`），它把容器 stdout 全部写入 `log.db` 并由日志中心聚合。2026-11-30 迁移期间，临时用 `docker run` 起的拷贝容器未指定日志驱动，tar 的二进制输出被当成日志灌入，23 分钟内写入约 1,390 万条、数据库涨到 9.5 GB，随后 `logrotate` 用单线程 `xz` 压缩它，把 4 线程的群晖压到负载 15。已删除轮转归档与半成品压缩包共 12 GB，活动日志库现为 26 MB。
   **规矩**：在群晖上临时起容器一律加 `--log-driver=none`；长期服务在 Compose 里写 `json-file` + `max-size`（本项目一直如此，所以图库容器从未触发）。
-- 群晖上原 `baiduapp` 套件（`/var/packages/baiduapp`，restart=always，映射多个卷读写）已按用户要求卸载：停止套件、删除容器、卸载包，容器与包目录均已消失。它同样使用 `db` 驱动，累计约 10 万条日志。
+- **群晖 DSM 公网入口已关闭（2026-11-30）**：OpenWrt 规则 `pf_ds1552new`（WAN 5003 → `192.168.31.146:5003`）已置 `enabled='0'`，防火墙配置备份在路由器 `/etc/config/firewall.bak-20261130`，`fw4 check` 通过后重载。此前该入口在约 25 小时内被 657 个公网 IP 尝试登录 19,979 次（目标账号 `admin`／`office`／`test1` 均真实存在），未发现成功登录。恢复命令：`uci set firewall.pf_ds1552new.enabled='1'; uci commit firewall; /etc/init.d/firewall reload`。
+- YuntaiDesign（`.89`）仍有 `5000`、`5001`、`8092`、`5173`、`8181` 五条公网转发；其中 5000／5001 是该机 DSM，暴露面与 `.146` 相同，尚未处理。
 - 2080 NAS 的 `unattended-upgrades` 处于启用状态，夜间升级或重启会导致短暂中断（容器为 `unless-stopped`，会自行恢复）。
