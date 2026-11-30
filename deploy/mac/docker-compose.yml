@@ -200,7 +200,7 @@ services:
       timeout: 5s
       retries: 3
     stop_grace_period: 90s
-    mem_limit: ${EAGLE_OPERATION_MEMORY_LIMIT:-768m}
+    mem_limit: ${EAGLE_OPERATION_MEMORY_LIMIT:-1g}
 
   share-renderer:
     logging: *bounded-logging

@@ -1,6 +1,6 @@
 # 现用运行状态与交接
 
-> 状态：现行 | 核验日期：2026-11-30 16:20（北京时间） | 对应提交：API `5a67e72f`、web `22b9e92b`、worker `176b06e5`
+> 状态：现行 | 核验日期：2026-11-30 20:36（北京时间） | 对应提交：API `5a67e72f`、web `22b9e92b`、worker `176b06e5`
 >
 > 本文只记录现用部署事实与接手顺序。迁移过程、容量核对与取舍见
 > [2080 NAS 迁移计划](plans/migration-2080-nas-2026-11-30.md)。设计边界见 [architecture](../architecture.md)，
@@ -17,6 +17,7 @@
 | 对象存储 | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000` |
 | 应用镜像 | api／operations／library-reader／share-renderer `sekereagle/api:main-5a67e72f`；web `sekereagle/web:main-22b9e92b`；nas-media `sekereagle/worker:main-176b06e5`；postgres `pgvector/pgvector:0.8.6-pg16`；gateway 与本地 minio 中继 `nginx:1.31-alpine` |
 | 容器 | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO） |
+| 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足） |
 | 备份 | **未重建**。原 `scripts/backup/backup.py` 校验的是旧 Mac 部署的容器名，对现网无效，当前没有自动备份 |
 | 向量服务 | **已暂停**（Mac 上的 MLX，端口 11435）。语义搜索降级为名称／标签搜索；worker 已不再领取 `GENERATE_EMBEDDING` |
 | 计算节点 | Mac 与 Windows 均已退出图库；计算协调器不再运行 |
