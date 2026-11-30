@@ -40,6 +40,8 @@
 
 **回滚**：`uci set firewall.pf_sekereagle_nas.enabled='1'; uci set firewall.pf_sekerchat.enabled='1'; uci commit firewall; /etc/init.d/firewall reload`，再停用路由器 nginx。`.89` 上原配置未改动。
 
+**DSM 管理界面也已走路由器（2026-11-30）**：新增 `dsm.yuntai.design` → 路由器 `8443` → `https://192.168.31.89:5001`（`proxy_ssl_verify off`）。该域名只在内网 dnsmasq 解析到 `192.168.31.1`，**没有公网 A 记录**，不对外暴露。证书重签为同时覆盖 `yuntai.design` 与 `dsm.yuntai.design`。群晖 `.89` 上的 `acme-sh-syno` 容器已 `stop` 并改为 `restart=no`，群晖不再维护自己的证书；访问群晖请用 `https://dsm.yuntai.design:8443`，不要再用 `https://192.168.31.89:5001`（证书到期后会有警告）。
+
 **证书续期已在路由器上（2026-11-30 完成）**：装 `acme-acmesh 3.1.3` + 手动补 `dnsapi/dns_ali.sh`（OpenWrt 包未内置），凭据存于 `/etc/acme/ali.env`（600）并由 acme.sh 写入 `/etc/acme/account.conf`。用阿里云 DNS-01 签发 Let's Encrypt ECC 证书，`--install-cert` 写入 `/etc/nginx/certs/` 且 `--reloadcmd /etc/init.d/nginx reload`。续期由 `/etc/crontabs/root` 每日调用 `acme.sh --cron`（原 OpenWrt 自带 `acme` 服务的 cron 已替换，它管的是另一套 UACME 配置）。已用 `--cron` 实测：识别到下次续期为 2026-12-29 并正确跳过。**HTTPS 生命周期不再依赖 `.89`。**
 
 ## 部署形态
