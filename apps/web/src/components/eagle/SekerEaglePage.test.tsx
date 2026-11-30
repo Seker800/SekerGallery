@@ -619,10 +619,89 @@ describe('SekerEaglePage', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索素材' }), {
       target: { value: '不存在' },
     });
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: '搜索素材' }), {
+      key: 'Enter',
+    });
     await screen.findByText('没有匹配的素材');
     fireEvent.click(screen.getByRole('button', { name: '清除搜索与筛选' }));
     expect(screen.getByRole('searchbox', { name: '搜索素材' })).toHaveValue('');
     expect(await screen.findByRole('button', { name: /Owl Reference/ })).toBeInTheDocument();
+  });
+
+  it('searches only after Enter or the magnifier is used', async () => {
+    const view = renderPage();
+    await screen.findByRole('button', { name: /Owl Reference/ });
+    const input = screen.getByRole('searchbox', { name: '搜索素材' });
+    vi.useFakeTimers();
+    try {
+      const before = listEagleAssetsMock.mock.calls.length;
+      fireEvent.change(input, { target: { value: '北京' } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(listEagleAssetsMock).toHaveBeenCalledTimes(before);
+      expect(input).toHaveValue('北京');
+
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await act(async () => {});
+      expect(listEagleAssetsMock.mock.lastCall?.[0]).toMatchObject({ search: '北京' });
+
+      fireEvent.change(input, { target: { value: '海边' } });
+      await act(async () => {});
+      expect(listEagleAssetsMock.mock.lastCall?.[0]).toMatchObject({ search: '北京' });
+      fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+      await act(async () => {});
+      expect(listEagleAssetsMock.mock.lastCall?.[0]).toMatchObject({ search: '海边' });
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores the Enter that confirms an IME composition', async () => {
+    const view = renderPage();
+    await screen.findByRole('button', { name: /Owl Reference/ });
+    const input = screen.getByRole('searchbox', { name: '搜索素材' });
+    vi.useFakeTimers();
+    try {
+      const before = listEagleAssetsMock.mock.calls.length;
+      fireEvent.change(input, { target: { value: '北京' } });
+      const composingEnter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(composingEnter, 'isComposing', { value: true });
+      fireEvent(input, composingEnter);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(listEagleAssetsMock).toHaveBeenCalledTimes(before);
+
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await act(async () => {});
+      expect(listEagleAssetsMock.mock.lastCall?.[0]).toMatchObject({ search: '北京' });
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears the applied search as soon as the box is emptied', async () => {
+    renderPage();
+    await screen.findByRole('button', { name: /Owl Reference/ });
+    const input = screen.getByRole('searchbox', { name: '搜索素材' });
+    fireEvent.change(input, { target: { value: '北京' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '保存为智能文件夹' })).toBeInTheDocument(),
+    );
+
+    fireEvent.change(input, { target: { value: '' } });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '保存为智能文件夹' })).not.toBeInTheDocument(),
+    );
+    expect(input).toHaveValue('');
   });
 
   it('keeps old cards visible but unavailable while an uncached search is pending', async () => {
@@ -632,6 +711,9 @@ describe('SekerEaglePage', () => {
     listEagleAssetsMock.mockReturnValue(next.promise);
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索素材' }), {
       target: { value: '北京' },
+    });
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: '搜索素材' }), {
+      key: 'Enter',
     });
     await waitFor(() =>
       expect(listEagleAssetsMock.mock.calls.at(-1)?.[0]).toMatchObject({ search: '北京' }),
@@ -651,6 +733,9 @@ describe('SekerEaglePage', () => {
     await screen.findByRole('button', { name: /Owl Reference/ });
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索素材' }), {
       target: { value: '北京' },
+    });
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: '搜索素材' }), {
+      key: 'Enter',
     });
     await waitFor(() =>
       expect(listEagleAssetsMock.mock.calls.at(-1)?.[0]).toMatchObject({ search: '北京' }),
@@ -672,6 +757,9 @@ describe('SekerEaglePage', () => {
     await screen.findByRole('button', { name: /Owl Reference/ });
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索素材' }), {
       target: { value: '北京' },
+    });
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: '搜索素材' }), {
+      key: 'Enter',
     });
     await waitFor(() =>
       expect(listEagleAssetsMock.mock.calls.at(-1)?.[0]).toMatchObject({ search: '北京' }),
@@ -701,6 +789,9 @@ describe('SekerEaglePage', () => {
     listEagleAssetsMock.mockImplementation(() => new Promise(() => undefined));
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索素材' }), {
       target: { value: '北京' },
+    });
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: '搜索素材' }), {
+      key: 'Enter',
     });
     await waitFor(() =>
       expect(listEagleAssetsMock.mock.calls.at(-1)?.[0]).toMatchObject({ search: '北京' }),
@@ -847,6 +938,7 @@ describe('SekerEaglePage', () => {
     getEagleAssetLocationMock.mockResolvedValue({ assetId: asset.id, cursor: 'nearby-cursor' });
     renderPage();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'owl' } });
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' });
     await waitFor(() =>
       expect(listEagleAssetsMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ search: 'owl' }),
@@ -891,6 +983,9 @@ describe('SekerEaglePage', () => {
     renderPage();
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索素材' }), {
       target: { value: '窗边的猫' },
+    });
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: '搜索素材' }), {
+      key: 'Enter',
     });
     expect(
       await screen.findByText('图片内容搜索暂不可用，当前仅匹配名称和人工标签。'),
@@ -2774,6 +2869,9 @@ describe('SekerEaglePage', () => {
     fireEvent.change(await screen.findByRole('searchbox', { name: '搜索素材' }), {
       target: { value: '海边' },
     });
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: '搜索素材' }), {
+      key: 'Enter',
+    });
     fireEvent.click(screen.getByRole('button', { name: '保存为智能文件夹' }));
 
     const dialog = await screen.findByRole('dialog', { name: '新建智能文件夹' });
@@ -3229,15 +3327,17 @@ describe('SekerEaglePage', () => {
       await waitFor(() =>
         expect(JSON.stringify(listEagleAssetsMock.mock.lastCall?.[0])).toContain('webp'),
       );
+      const searchInput = screen.getByRole('searchbox', {
+        name: mode === 'PHOTO' ? '搜索照片' : '搜索素材',
+      });
+      fireEvent.change(searchInput, { target: { value: '北京' } });
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+      await waitFor(() =>
+        expect(listEagleAssetsMock.mock.lastCall?.[0]).toMatchObject({ search: '北京' }),
+      );
       const before = listEagleAssetsMock.mock.calls.length;
       vi.useFakeTimers();
       try {
-        fireEvent.change(
-          screen.getByRole('searchbox', { name: mode === 'PHOTO' ? '搜索照片' : '搜索素材' }),
-          {
-            target: { value: '北京' },
-          },
-        );
         await act(async () => {
           fireEvent.click(screen.getByRole('button', { name: '即时集合' }));
         });

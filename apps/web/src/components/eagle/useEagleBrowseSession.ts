@@ -102,16 +102,16 @@ export function useEagleBrowseSession(options: {
       : null,
   );
   const [filterResetKey, setFilterResetKey] = useState(0);
-  const deferredSearch = useDebouncedValue(search.normalize('NFKC').trim(), 250, filterResetKey);
+  // Search commits explicitly on Enter, so it applies immediately instead of
+  // debouncing every keystroke into its own backend query.
+  const deferredSearch = search.normalize('NFKC').trim();
   const [quickFilters, setQuickFilters] = useState<EagleQuickFilterState>(
     () =>
       (!privateVisible && workspaceCache.browse?.quickFilters) ||
       createEmptyEagleQuickFilterState(),
   );
   const deferredQuickFilters = useDebouncedValue(quickFilters, 150, filterResetKey);
-  const filterInputsPending =
-    hashKey([quickFilters]) !== hashKey([deferredQuickFilters]) ||
-    search.normalize('NFKC').trim() !== deferredSearch;
+  const filterInputsPending = hashKey([quickFilters]) !== hashKey([deferredQuickFilters]);
   const [filtersExpanded, setFiltersExpanded] = useState(
     () => !privateVisible && (workspaceCache.browse?.filtersExpanded ?? false),
   );

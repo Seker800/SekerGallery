@@ -133,8 +133,7 @@ it('reads and persists the photo ordering per owner and mode', () => {
   });
 });
 
-it('resets the timeline cursor after the debounced search changes', () => {
-  vi.useFakeTimers();
+it('resets the timeline cursor when the search changes', () => {
   const { result } = renderHook(() =>
     useEagleBrowseSession({
       ownerId: 'owner',
@@ -149,7 +148,6 @@ it('resets the timeline cursor after the debounced search changes', () => {
 
   act(() => result.current.setTimelineCursor('cursor-1'));
   act(() => result.current.setSearch('mountain'));
-  act(() => vi.advanceTimersByTime(300));
 
   expect(result.current.deferredSearch).toBe('mountain');
   expect(result.current.timelineCursor).toBe('');

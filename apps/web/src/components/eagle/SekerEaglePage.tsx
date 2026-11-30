@@ -424,6 +424,13 @@ export function SekerEaglePage({
     workspaceCache,
     selection,
   });
+  const [searchDraft, setSearchDraft] = useState(search);
+  useEffect(() => setSearchDraft(search), [search]);
+  const commitSearch = () => {
+    const next = searchDraft.normalize('NFKC').trim();
+    setSearchDraft(next);
+    setSearch(next);
+  };
   useEffect(() => {
     resolveSelectionAbort.current?.abort();
   }, [activeSmartFolderId, deferredSearch, libraryView, quickFilters]);
@@ -2380,25 +2387,51 @@ export function SekerEaglePage({
                 )}
                 {showsAssetControls && (
                   <>
-                    <label className={styles.searchBox} hidden={compact}>
-                      <IconSearch size={17} aria-hidden="true" />
+                    <div className={styles.searchBox} hidden={compact}>
+                      <button
+                        type="button"
+                        className={styles.searchSubmit}
+                        aria-label={t('搜索')}
+                        title={t('搜索')}
+                        onClick={commitSearch}
+                      >
+                        <IconSearch size={17} aria-hidden="true" />
+                      </button>
                       <input
                         type="search"
                         aria-label={libraryMode === 'PHOTO' ? t('搜索照片') : t('搜索素材')}
-                        placeholder={t('搜索名称或描述画面内容')}
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
+                        placeholder={t('搜索名称或描述画面内容，回车搜索')}
+                        enterKeyHint="search"
+                        value={searchDraft}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setSearchDraft(value);
+                          if (!value.trim() && search) setSearch('');
+                        }}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key !== 'Enter' ||
+                            event.nativeEvent.isComposing ||
+                            event.keyCode === 229
+                          )
+                            return;
+                          event.preventDefault();
+                          commitSearch();
+                        }}
                       />
-                      {search && (
+                      {(searchDraft || search) && (
                         <button
                           type="button"
                           aria-label={t('清除搜索')}
-                          onClick={() => setSearch('')}
+                          onClick={() => {
+                            setSearchDraft('');
+                            setSearch('');
+                          }}
                         >
                           <IconX size={14} />
                         </button>
                       )}
-                    </label>
+                    </div>
                     {!compact && toolbarTools}
                   </>
                 )}

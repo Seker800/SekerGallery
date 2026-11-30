@@ -321,6 +321,9 @@
   background: transparent;
   cursor: pointer;
 }
+.searchBox button.searchSubmit {
+  color: inherit;
+}
 .toolbarActions {
   display: flex;
   align-items: center;
