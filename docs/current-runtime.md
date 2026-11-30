@@ -1,6 +1,6 @@
 # 现用运行状态与交接
 
-> 状态：现行 | 核验日期：2026-11-30 21:50（北京时间） | 对应提交：API `5a67e72f`、web `22b9e92b`、worker `176b06e5`（nas-media 派生 `main-176b06e5-cuda`；叠加 `compose.media-capabilities.yml`）
+> 状态：现行 | 核验日期：2026-11-30 21:45（北京时间） | 对应提交：API `5a67e72f`、web `22b9e92b`、worker `176b06e5`（nas-media 派生 `main-176b06e5-cuda`，源码补丁 `4c7089db`；叠加 `compose.media-capabilities.yml`）
 >
 > 本文只记录现用部署事实与接手顺序。迁移过程、容量核对与取舍见
 > [2080 NAS 迁移计划](plans/migration-2080-nas-2026-11-30.md)。设计边界见 [architecture](../architecture.md)，
@@ -105,7 +105,7 @@ Mac 的 MLX 已停机并禁用开机启动；语义搜索改由 2080 NAS 的 CUD
   - 当年 3090 对照为最差余弦 `0.98248` 且排名门禁不通过；本次明显更好，故复用旧向量。
 - **任务**：121 条待处理 `GENERATE_EMBEDDING` 全部完成，新增 121 条当前空间 READY 向量；本次新增失败 0。2 条 2026-11-16 的 `DEPENDENCY_FAILED` 历史失败保留。
 - **回退**：停 CUDA 服务；把 `api`/`nas-media` 的 `MLX_EMBEDDING_URL` 改回 Mac `192.168.31.139:11435`；worker token 设为 Mac `.env` 的 token；在 Mac 上 `launchctl enable` 后 `bootstrap` MLX。旧向量未改写，回退不需要重算。
-- **未验证**：浏览器实际搜索；真实重启后的服务自启。
+- **验证**：浏览器实际搜索已由用户确认正常（2026-11-30 21:44）。**未验证**：真实重启后的服务自启与 watchdog。
 
 ## 核验命令
 

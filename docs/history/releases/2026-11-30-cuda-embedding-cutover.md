@@ -31,8 +31,7 @@ Mac 退出图库，语义搜索改由 2080 NAS 的 RTX 2080 Ti 生成向量。�
 
 停 CUDA 服务；把 API/nas-media 的 `MLX_EMBEDDING_URL` 改回 `http://192.168.31.139:11435`；worker token 改为 Mac `.env` 的 token；在 Mac 上 `launchctl enable` 后 `bootstrap` MLX。旧向量无需重算。
 
-## 未验证
+## 验证边界
 
-- 浏览器实际搜索（需要用户登录）。
-- 真实重启后的 crontab 自启与 watchdog。
-- 浏览器端搜索质量的主观确认。
+- 浏览器实际搜索：用户确认正常（2026-11-30 21:44）。
+- 未验证：真实重启后的 crontab 自启与 watchdog。
