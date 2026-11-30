@@ -1,6 +1,6 @@
 # 现用运行状态与交接
 
-> 状态：现行 | 核验日期：2026-11-30 20:36（北京时间） | 对应提交：API `5a67e72f`、web `22b9e92b`、worker `176b06e5`
+> 状态：现行 | 核验日期：2026-11-30 21:15（北京时间） | 对应提交：API `5a67e72f`、web `22b9e92b`、worker `176b06e5`（nas-media 叠加 `compose.media-capabilities.yml`）
 >
 > 本文只记录现用部署事实与接手顺序。迁移过程、容量核对与取舍见
 > [2080 NAS 迁移计划](plans/migration-2080-nas-2026-11-30.md)。设计边界见 [architecture](../architecture.md)，
@@ -20,6 +20,7 @@
 | 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足） |
 | 备份 | **未重建**。原 `scripts/backup/backup.py` 校验的是旧 Mac 部署的容器名，对现网无效，当前没有自动备份 |
 | 向量服务 | **已暂停**（Mac 上的 MLX，端口 11435）。语义搜索降级为名称／标签搜索；worker 已不再领取 `GENERATE_EMBEDDING` |
+| 媒体能力 | 视频转码与人脸分析已在本机恢复（2026-11-30）；语义搜索仍暂停，详见下文 |
 | 计算节点 | Mac 与 Windows 均已退出图库；计算协调器不再运行 |
 | 证书 | ZeroSSL，`CN=yuntai.design`，有效期至 2027-02-24 23:59:59 UTC（2026-11-26 起）；自动续期在 `.89` 上由 `acme-sh-syno` 执行 |
 | 计数 | 从运行检查点读取，本文不维护动态值（本次迁移基线：MATERIAL 64,973、PHOTO 58,909、合计 133,117） |
@@ -65,7 +66,30 @@
 | operations | `apps/api/src/asset-operation-executor.ts` | 批量操作、上传终结、恢复、维护 |
 | library-reader | `apps/api/src/library-reader.ts` | 独立读取宿主，内部端口 3001 |
 | share-renderer | `apps/api/src/library-share-renderer.ts` | 分享图按需渲染 |
-| nas-media | `apps/worker/src/main.ts` | 本机媒体任务：缩略图、预览、成片、金字塔、颜色、探测、清除、编辑成片 |
+| nas-media | `apps/worker/src/main.ts` | 本机媒体任务：缩略图、预览、成片、金字塔、颜色、探测、清除、编辑成片、视频转码、人脸分析 |
+
+## 媒体能力恢复（2026-11-30）
+
+nas-media 以 [compose.media-capabilities.yml](../../deploy/nas/compose.media-capabilities.yml) 叠加运行，应用时与 `compose.routeA.yml` 一起传给 `docker compose`：
+
+- **视频转码**：`EAGLE_VIDEO_TRANSCODING_ENABLED=true`。PHOTO 模式的“视频”任务类别按用户要求解除暂停；9 个积压的视频预览任务全部完成，当前 revision 的 `video/mp4` 产物均为 READY，失败 0；抽检对象经 MinIO HEAD 通过（1,621,969 字节）。26 个 MATERIAL 视频没有 PREVIEW，按既有 `getEagleVideoContentUrl` 规则直接播放原始 MP4；另有 20 个 PHOTO 视频没有任何处理任务记录，需要时单独补任务，不在本次范围。
+- **人脸分析**：worker 通过命名卷 `sekereagle-photo-face` 挂载 Python 3.11 + `opencv-python-headless 4.10.0.84` + `numpy 1.26.4` 到 `/opt/photo-face`（只读）；`/home/seker/photo-face/models` 只读挂载到 `/models`。模型 SHA-256：
+  - `yunet.onnx` = `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`
+  - `sface.onnx` = `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79`
+  心跳 `faces=true`，`jobKinds` 含 `ANALYZE_PHOTO_FACES`；单张真实照片任务已完成（0.6 秒，该照片未产生人脸记录），公开样本单张检出 1 张脸。新 PHOTO 上传会自动排人脸任务。未执行全库历史补扫：现有 13,137 条人脸记录但只有 3,529 条当前模型任务行，全库扫描会把约 5.5 万张照片重新排队，需要单独确认。
+- **仍未恢复**：语义搜索（心跳 `embedding=OFFLINE`，`GENERATE_EMBEDDING` 不在任务清单）；AI 打标已退役。
+
+更新 nas-media 必须同时带叠加文件：
+
+```sh
+ssh 2080nas 'cd ~/sekereagle && docker compose -f compose.routeA.yml -f compose.media-capabilities.yml up -d nas-media'
+```
+
+回退：只带基础文件重建即可移除本机视频/人脸能力，命名卷、模型目录与任务数据保留：
+
+```sh
+ssh 2080nas 'cd ~/sekereagle && docker compose -f compose.routeA.yml up -d nas-media'
+```
 
 ## 核验命令
 
