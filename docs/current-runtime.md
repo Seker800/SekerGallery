@@ -10,7 +10,8 @@
 
 | 项目 | 当前值 |
 | --- | --- |
-| 图库入口 | `https://yuntai.design:8181`；OpenWrt 端口映射 → YuntaiDesign（192.168.31.89）DSM 反向代理终止 TLS → 2080 NAS 网关 |
+| 图库入口 | `https://yuntai.design:8181`；**OpenWrt 路由器（192.168.31.1）上的 nginx 终止 TLS** → `192.168.31.175:8181`，**不再经过 YuntaiDesign** |
+| 聊天入口 | `https://yuntai.design:5173`；同一台路由器 nginx 终止 TLS → `192.168.31.89:8080` |
 | 应用主机 | **2080nas**（192.168.31.175，i9-9900KF 8C/16T，31 GiB，1TB NVMe） |
 | 数据库 | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test` |
 | 对象存储 | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000` |
@@ -21,6 +22,25 @@
 | 计算节点 | Mac 与 Windows 均已退出图库；计算协调器不再运行 |
 | 证书 | ZeroSSL，`CN=yuntai.design`，有效期至 2027-02-24 23:59:59 UTC（2026-11-26 起）；自动续期在 `.89` 上由 `acme-sh-syno` 执行 |
 | 计数 | 从运行检查点读取，本文不维护动态值（本次迁移基线：MATERIAL 64,973、PHOTO 58,909、合计 133,117） |
+
+## 边缘入口（2026-11-30 切换）
+
+公网 TLS 已从 YuntaiDesign 迁到 OpenWrt 路由器（Intel N100，16 GiB）。入口链路：
+
+```
+公网 :8181 / :5173 → 路由器 nginx（TLS 终止 + 限流）├→ 2080 NAS 图库
+                                              └→ .89 聊天前端 8080
+```
+
+- 路由器装 `nginx-full 1.30.7`，配置 `/etc/nginx/nginx.conf`；证书 `/etc/nginx/certs/yuntai.{crt,key}`（600），自 `.89` 的 DSM 证书目录复制。
+- 登录限流：`limit_req_zone ... rate=10r/m`，`burst=5 nodelay`，仅作用于 `location = /api/auth/login`。实测连发 12 次，第 7 次起返回 429。
+- 防火墙：新增 `r_gallery_tls`、`r_chat_tls`（WAN → 本机 8181／5173 ACCEPT）；原 DNAT `pf_sekereagle_nas`、`pf_sekerchat` 置 `enabled='0'`。
+- 备份：路由器 `/etc/config/firewall.before-cutover-20261130`、`/etc/nginx/nginx.conf.before-cutover-20261130`。
+- `nginx` 已设为开机自启。
+
+**回滚**：`uci set firewall.pf_sekereagle_nas.enabled='1'; uci set firewall.pf_sekerchat.enabled='1'; uci commit firewall; /etc/init.d/firewall reload`，再停用路由器 nginx。`.89` 上原配置未改动。
+
+**遗留**：证书续期仍在 `.89`（`acme-sh-syno`），路由器上的是副本；到期前必须把续期迁到路由器或建立同步，否则 2027-02-24 之后证书失效。
 
 ## 部署形态
 
