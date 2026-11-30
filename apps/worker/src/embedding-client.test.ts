@@ -49,6 +49,20 @@ test('model readiness is checked before claiming work and rejects a different mo
     }).readiness(),
     'READY',
   );
+  assert.equal(
+    await new EmbeddingClient({
+      ...options,
+      fetch: async () =>
+        Response.json({
+          status: 'ready',
+          model: 'expected',
+          revision: 'revision',
+          dimensions: 2,
+          accelerator: 'cuda',
+        }),
+    }).readiness(),
+    'READY',
+  );
 });
 
 test('EmbeddingClient sends bounded image bytes and validates model identity', async () => {

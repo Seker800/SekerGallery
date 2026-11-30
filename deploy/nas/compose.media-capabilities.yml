@@ -1,10 +1,16 @@
-# 2080 NAS route A: local video transcoding and CPU face inference.
-# Apply together with compose.routeA.yml; see docs/current-runtime.md.
+# 2080 NAS route A: local video transcoding, CPU face inference and CUDA embeddings.
+# Apply together with compose.routeA.yml; MLX_EMBEDDING_TOKEN comes from the project .env.
 services:
-  nas-media:
+  api:
     environment:
-      EAGLE_PROCESSING_JOB_KINDS: GENERATE_THUMBNAIL,GENERATE_PREVIEW,GENERATE_RENDITIONS,GENERATE_IMAGE_PYRAMID,EXTRACT_COLOR_PALETTE,PROBE_MEDIA,PURGE_ASSET,RENDER_EDITED_COPY,ANALYZE_PHOTO_FACES
+      MLX_EMBEDDING_URL: http://192.168.31.175:11438
+  nas-media:
+    image: sekereagle/worker:main-176b06e5-cuda
+    environment:
+      EAGLE_PROCESSING_JOB_KINDS: GENERATE_THUMBNAIL,GENERATE_PREVIEW,GENERATE_RENDITIONS,GENERATE_IMAGE_PYRAMID,EXTRACT_COLOR_PALETTE,PROBE_MEDIA,PURGE_ASSET,RENDER_EDITED_COPY,ANALYZE_PHOTO_FACES,GENERATE_EMBEDDING
       EAGLE_VIDEO_TRANSCODING_ENABLED: 'true'
+      MLX_EMBEDDING_TOKEN: ${MLX_EMBEDDING_TOKEN:?}
+      MLX_EMBEDDING_URL: http://192.168.31.175:11438
       PHOTO_FACE_MODEL_DIR: /models
       PHOTO_FACE_PYTHON: /opt/photo-face/bin/python
     volumes:

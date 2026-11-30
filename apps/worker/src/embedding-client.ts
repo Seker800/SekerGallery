@@ -82,7 +82,9 @@ export class EmbeddingClient {
         data.model === this.options.modelId &&
         data.revision === this.options.modelRevision &&
         data.dimensions === this.options.dimensions &&
-        (data.metal === true || (data.accelerator === 'pool' && this.computeRuntime !== null))
+        (data.metal === true ||
+          data.accelerator === 'cuda' ||
+          (data.accelerator === 'pool' && this.computeRuntime !== null))
         ? 'READY'
         : 'DRIFTED';
     } catch {

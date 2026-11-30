@@ -1,6 +1,8 @@
 # 进程与执行宿主（Process map）
 
-> 状态：现行 | 核验日期：2026-11-24 | 对应提交：本地候选（未提交）
+> 状态：现行 | 核验日期：2026-11-30 | 对应提交：本地提交
+>
+> 2026-11-30：Mac/Windows 计算节点已退出；现网唯一 worker 为 2080 `nas-media`，向量由 2080 CUDA 宿主提供；表中 Mac launchd 运行路径为历史。
 >
 > 本文说明“代码里的进程是什么、谁启动、谁更新”。**现网实际镜像、容器和 release 以
 > [current-runtime](current-runtime.md) 为准**；本文不复制动态部署状态。
@@ -10,25 +12,23 @@
 | API             | `apps/api/src/main.ts`                                 | Compose `api`                                                               | 构建 API 镜像；本地 `npm run start:dev --workspace @sekereagle/api`                                                                                                                                                                        | 认证、owner／模式隔离、查询、上传受理、任务查询                                         | 不领取媒体任务、不跑后台轮询、不解码整份原图                       |
 | operations      | `apps/api/src/asset-operation-executor.ts`             | Compose `operations`，与 API 同一镜像、独立进程                             | `npm run start:operations --workspace @sekereagle/api`                                                                                                                                                                                     | 用户批量操作、上传终结、恢复、维护、查重                                                | 不提供 HTTP；不执行媒体渲染                                        |
 | share-renderer  | `apps/api/src/library-share-renderer.ts`               | Compose `share-renderer`，与 API 同一镜像、独立进程（NAS）                  | 同一 API 镜像，命令 `node apps/api/dist/library-share-renderer.js`                                                                                                                                                                         | 领取 `LibraryShareRender` 分享图任务；解码/编码并发布永久 `SHARE_JPEG` 衍生图           | 不提供 HTTP；不处理图库媒体任务；不领取 business worker 的任务     |
-| library-reader  | `apps/api/src/library-reader.ts`                       | Compose 叠加 `deploy/mac/docker-compose.library-reader.yml`                 | 同一 API 镜像，命令 `node apps/api/dist/library-reader.js`；内部端口 3001                                                                                                                                                                  | 可重建的内存读取投影；统计、人物数、筛选分页                                            | 不拥有业务写入、不跑模型                                           |
-| business worker | `apps/worker/src/main.ts`                              | Compose `worker`，或 Mac launchd 的 `.runtime/business-worker/releases/...` | 构建 worker；Compose 由 `deploy:mac` 管理；Mac release 以 current-runtime 为准                                                                                                                                                             | 领取持久媒体任务：缩略图、预览、颜色、金字塔、向量、人脸、清理                          | 不改写已提交的业务事实；不提供 HTTP                                |
-| nas-media       | `apps/worker/src/main.ts`（同一 worker，受限任务类型） | Compose `nas-media`，NAS                                                    | 同一 worker 镜像；`EAGLE_PROCESSING_JOB_KINDS=RENDER_EDITED_COPY,GENERATE_RENDITIONS,GENERATE_THUMBNAIL,GENERATE_PREVIEW,PROBE_MEDIA,EXTRACT_COLOR_PALETTE,PURGE_ASSET`、`EAGLE_DEDICATED_MEDIA_NODE=1`、`EAGLE_INTERACTIVE_CONCURRENCY=1` | 领取编辑成片、上传缩略图/预览/海报/探测、颜色、永久删除；心跳声明 `dedicatedMediaKinds` | 不领取模型任务（向量/人脸/AI 标签）、金字塔与视频转码；不提供 HTTP |
-| 计算协调器      | `apps/compute-coordinator/main.mjs`、`control.mjs`     | 本机或独立协调器进程                                                        | `npm run start --workspace @sekereagle/compute-coordinator`；日常 `node apps/compute-coordinator/control.mjs status`                                                                                                                       | 节点登记、策略、任务分配                                                                | 不保存图库事实、不拥有业务表                                       |
-| 远程媒体节点    | `apps/worker/src/compute-*`、人脸推理包                | Mac／Windows／NAS 等执行节点                                                | 按计算协调器策略领取；能力与版本由节点登记                                                                                                                                                                                                 | 有界媒体计算、人脸推理                                                                  | 不直接写业务终态；结果仍走发布协议                                 |
-| gateway / web   | `deploy/mac/docker-compose.yml`、`apps/web`            | Compose `gateway`、`web`                                                    | `npm run deploy:mac`                                                                                                                                                                                                                       | TLS 同源入口、静态网页                                                                  | 不承载业务规则                                                     |
+| library-reader  | `apps/api/src/library-reader.ts`                       | Compose `library-reader`（2080 routeA）                 | 同一 API 镜像，命令 `node apps/api/dist/library-reader.js`；内部端口 3001                                                                                                                                                                  | 可重建的内存读取投影；统计、人物数、筛选分页                                            | 不拥有业务写入、不跑模型                                           |
+| business worker | `apps/worker/src/main.ts`                              | 已退出（Mac launchd 历史）；现网批量操作由 Compose `operations` 承担 | 历史路径；不再部署 Mac release                                                                                                                                                             | 历史：媒体任务；现网由 nas-media 领取                          | 不改写已提交的业务事实；不提供 HTTP                                |
+| nas-media       | `apps/worker/src/main.ts`（同一 worker，受限任务类型） | Compose `nas-media`，2080 NAS                                               | `sekereagle/worker:main-176b06e5-cuda` + `compose.media-capabilities.yml`；任务清单含缩略图、预览、成片、金字塔、颜色、探测、清除、编辑成片、视频、人脸、向量；`EAGLE_DEDICATED_MEDIA_NODE=1` | 领取缩略图/预览/成片/探测/颜色/金字塔/视频/人脸/向量/编辑成片/清理；心跳声明这些能力 | 不处理 AI 标签；不提供 HTTP |
+| CUDA 向量宿主   | `services/cuda-embedding/sekereagle_cuda`              | 2080 NAS 宿主机 venv，`192.168.31.175:11438`                                | 用户 crontab `@reboot` + 5 分钟 watchdog；模型/venv/token 见 current-runtime                                                                                                                                                               | API 文字搜索与 worker `GENERATE_EMBEDDING` 的图片/文字向量                              | 不持有数据库/S3 凭据、不领取业务队列、不解码库内原图               |
+| 计算协调器      | `apps/compute-coordinator/main.mjs`、`control.mjs`     | 当前未运行（2080 无协调器；历史）                                           | `npm run start --workspace @sekereagle/compute-coordinator`；日常 `node apps/compute-coordinator/control.mjs status`                                                                                                                       | 节点登记、策略、任务分配                                                                | 不保存图库事实、不拥有业务表                                       |
+| 远程媒体节点    | `apps/worker/src/compute-*`、人脸推理包                | 当前无远程节点（Mac/Windows 已退出；历史）                                  | 按计算协调器策略领取；能力与版本由节点登记                                                                                                                                                                                                 | 有界媒体计算、人脸推理                                                                  | 不直接写业务终态；结果仍走发布协议                                 |
+| gateway / web   | `deploy/mac/docker-compose.yml`、`apps/web`            | Compose `gateway`、`web`                                                    | 2080 `compose.routeA.yml` + `compose.media-capabilities.yml`                                                                                                                                                                                                                       | TLS 同源入口、静态网页                                                                  | 不承载业务规则                                                     |
 
 ## 四条最容易混的边界
 
-1. **Compose `worker` ≠ 现网 Mac 业务执行器**。Compose 里的 `worker` 是容器化媒体 worker；
-   现网 Mac 的业务执行器是 launchd 管理的不可变 release（`.runtime/business-worker/releases/...`）。
-   `npm run deploy:mac` 只更新 Compose 服务，不能据此认为 Mac release 也更新了。
+1. **Mac 业务执行器已退出**。现网只有 2080 `nas-media` 一个媒体 worker，批量操作由 `operations` 承担；Mac launchd 的 `.runtime/business-worker/releases/...` 仅是历史路径。
 2. **operations ≠ library-reader**。operations 执行用户操作、上传终结、恢复和维护；
    library-reader 只提供可重建的读取投影。两者都不在 API 进程里，也都不互相替代。
-3. **share-renderer ≠ business worker**。share-renderer 只领取 `LibraryShareRender` 的交互式分享图任务，
-   并发固定为 1；business worker 继续领取图库媒体任务。两者不互相领取，也不共享任务种类。
-4. **nas-media ≠ business worker**。nas-media 是同一 worker 程序的受限实例，只领其白名单内的
-   交互渲染、颜色与永久删除。它在心跳中声明 `dedicatedMediaKinds`；心跳新鲜（60 秒内）时其他
-   worker 不领这些任务，心跳过期后由 business worker 自动兜底，不做两台设备同时渲染。
+3. **share-renderer ≠ nas-media**。share-renderer 只领取 `LibraryShareRender` 的交互式分享图任务，
+   并发固定为 1；nas-media 领取图库媒体任务。两者不互相领取，也不共享任务种类。
+4. **operations ≠ nas-media**。operations 执行用户批量操作、上传终结、恢复和维护；nas-media 是
+   唯一媒体 worker，领取其 `EAGLE_PROCESSING_JOB_KINDS` 白名单（含视频、人脸与向量）。
 
 ## 后台归属规则
 

@@ -1,6 +1,6 @@
 # 现用运行状态与交接
 
-> 状态：现行 | 核验日期：2026-11-30 21:15（北京时间） | 对应提交：API `5a67e72f`、web `22b9e92b`、worker `176b06e5`（nas-media 叠加 `compose.media-capabilities.yml`）
+> 状态：现行 | 核验日期：2026-11-30 21:50（北京时间） | 对应提交：API `5a67e72f`、web `22b9e92b`、worker `176b06e5`（nas-media 派生 `main-176b06e5-cuda`；叠加 `compose.media-capabilities.yml`）
 >
 > 本文只记录现用部署事实与接手顺序。迁移过程、容量核对与取舍见
 > [2080 NAS 迁移计划](plans/migration-2080-nas-2026-11-30.md)。设计边界见 [architecture](../architecture.md)，
@@ -15,12 +15,12 @@
 | 应用主机 | **2080nas**（192.168.31.175，i9-9900KF 8C/16T，31 GiB，1TB NVMe） |
 | 数据库 | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test` |
 | 对象存储 | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000` |
-| 应用镜像 | api／operations／library-reader／share-renderer `sekereagle/api:main-5a67e72f`；web `sekereagle/web:main-22b9e92b`；nas-media `sekereagle/worker:main-176b06e5`；postgres `pgvector/pgvector:0.8.6-pg16`；gateway 与本地 minio 中继 `nginx:1.31-alpine` |
+| 应用镜像 | api／operations／library-reader／share-renderer `sekereagle/api:main-5a67e72f`；web `sekereagle/web:main-22b9e92b`；nas-media `sekereagle/worker:main-176b06e5-cuda`（基于 176b06e5 的直连 CUDA 补丁）；postgres `pgvector/pgvector:0.8.6-pg16`；gateway 与本地 minio 中继 `nginx:1.31-alpine` |
 | 容器 | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO） |
 | 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足） |
 | 备份 | **未重建**。原 `scripts/backup/backup.py` 校验的是旧 Mac 部署的容器名，对现网无效，当前没有自动备份 |
-| 向量服务 | **已暂停**（Mac 上的 MLX，端口 11435）。语义搜索降级为名称／标签搜索；worker 已不再领取 `GENERATE_EMBEDDING` |
-| 媒体能力 | 视频转码与人脸分析已在本机恢复（2026-11-30）；语义搜索仍暂停，详见下文 |
+| 向量服务 | **CUDA（2080 Ti，fp16，端口 11438）**；心跳 `embedding=READY`；Mac MLX 已停机并禁用开机启动，详见下文 |
+| 媒体能力 | 视频转码、人脸分析、语义搜索均已在 2080 本机恢复（2026-11-30），详见下文 |
 | 计算节点 | Mac 与 Windows 均已退出图库；计算协调器不再运行 |
 | 证书 | ZeroSSL，`CN=yuntai.design`，有效期至 2027-02-24 23:59:59 UTC（2026-11-26 起）；自动续期在 `.89` 上由 `acme-sh-syno` 执行 |
 | 计数 | 从运行检查点读取，本文不维护动态值（本次迁移基线：MATERIAL 64,973、PHOTO 58,909、合计 133,117） |
@@ -66,7 +66,7 @@
 | operations | `apps/api/src/asset-operation-executor.ts` | 批量操作、上传终结、恢复、维护 |
 | library-reader | `apps/api/src/library-reader.ts` | 独立读取宿主，内部端口 3001 |
 | share-renderer | `apps/api/src/library-share-renderer.ts` | 分享图按需渲染 |
-| nas-media | `apps/worker/src/main.ts` | 本机媒体任务：缩略图、预览、成片、金字塔、颜色、探测、清除、编辑成片、视频转码、人脸分析 |
+| nas-media | `apps/worker/src/main.ts` | 本机媒体任务：缩略图、预览、成片、金字塔、颜色、探测、清除、编辑成片、视频转码、人脸分析、向量生成 |
 
 ## 媒体能力恢复（2026-11-30）
 
@@ -77,7 +77,7 @@ nas-media 以 [compose.media-capabilities.yml](../../deploy/nas/compose.media-ca
   - `yunet.onnx` = `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`
   - `sface.onnx` = `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79`
   心跳 `faces=true`，`jobKinds` 含 `ANALYZE_PHOTO_FACES`；单张真实照片任务已完成（0.6 秒，该照片未产生人脸记录），公开样本单张检出 1 张脸。新 PHOTO 上传会自动排人脸任务。未执行全库历史补扫：现有 13,137 条人脸记录但只有 3,529 条当前模型任务行，全库扫描会把约 5.5 万张照片重新排队，需要单独确认。
-- **仍未恢复**：语义搜索（心跳 `embedding=OFFLINE`，`GENERATE_EMBEDDING` 不在任务清单）；AI 打标已退役。
+- **语义搜索**：已迁到 2080 的 CUDA 服务（见下节）；AI 打标已退役。
 
 更新 nas-media 必须同时带叠加文件：
 
@@ -90,6 +90,22 @@ ssh 2080nas 'cd ~/sekereagle && docker compose -f compose.routeA.yml -f compose.
 ```sh
 ssh 2080nas 'cd ~/sekereagle && docker compose -f compose.routeA.yml up -d nas-media'
 ```
+
+## 语义搜索迁移（2026-11-30）
+
+Mac 的 MLX 已停机并禁用开机启动；语义搜索改由 2080 NAS 的 CUDA 服务生成向量。现有 120,911 条有效图片向量保留复用，**未做全库重算**。
+
+- **服务**：`services/cuda-embedding` 的 CUDA 后端以 fp16 跑在 RTX 2080 Ti（`torch 2.13.0+cu130`，CUDA 13），模型 `Qwen/Qwen3-VL-Embedding-2B`、修订 `9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda`、1024 维；权重 SHA-256 `c73fa9caeddeb3ff831d46c085a7a5708343248ca777e90f2d486964464509c1`，清单 16 个文件校验通过。宿主机 venv `/home/seker/cuda-embedding/venv`，模型 `/home/seker/cuda-embedding/model`，token `/home/seker/cuda-embedding/token`（600），监听 `192.168.31.175:11438`，容量 3、批大小 4。
+- **必要参数**：`TORCH_DISABLE_NATIVE_JIT=1`。PyTorch 2.13 的 Triton 内核会现场编译需要 `Python.h` 的 C 模块，系统未装 python3-dev；该开关让 `bmm` 回退到普通 CUDA 路径。服务由用户 crontab 的 `@reboot` 行启动，并有 5 分钟 watchdog；**真实重启后的自启尚未验证**。
+- **接线**：`api` 与 `nas-media` 的 `MLX_EMBEDDING_URL` 均为 `http://192.168.31.175:11438`；worker 原先为空的 `MLX_EMBEDDING_TOKEN` 已从项目 `.env` 补上，与 API 使用同一 token。`nas-media` 的任务清单已加回 `GENERATE_EMBEDDING`。
+- **worker 镜像**：`sekereagle/worker:main-176b06e5-cuda`，由现用镜像加一份 `apps/worker/dist/embedding-client.js` 派生；源码已接受直连 `accelerator: 'cuda'`，测试 9/9 通过。下一次正式构建会从源码包含该修改。
+- **资格证据（实测）**：
+  - 100 张随机真实照片：与库内 Mac 旧向量最差余弦 `0.998305`、平均 `0.99916`、0 失败、单张 `0.426s`。
+  - 20 个中文搜索词：对 120,911 条有效图片向量做前 20 名排序，Mac 旧查询与 CUDA 新查询最少重合 `19/20`、平均 `19.65/20`、第一名 `19/20` 一致。
+  - 当年 3090 对照为最差余弦 `0.98248` 且排名门禁不通过；本次明显更好，故复用旧向量。
+- **任务**：121 条待处理 `GENERATE_EMBEDDING` 全部完成，新增 121 条当前空间 READY 向量；本次新增失败 0。2 条 2026-11-16 的 `DEPENDENCY_FAILED` 历史失败保留。
+- **回退**：停 CUDA 服务；把 `api`/`nas-media` 的 `MLX_EMBEDDING_URL` 改回 Mac `192.168.31.139:11435`；worker token 设为 Mac `.env` 的 token；在 Mac 上 `launchctl enable` 后 `bootstrap` MLX。旧向量未改写，回退不需要重算。
+- **未验证**：浏览器实际搜索；真实重启后的服务自启。
 
 ## 核验命令
 
