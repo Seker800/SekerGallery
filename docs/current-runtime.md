@@ -40,6 +40,8 @@
 
 **回滚**：`uci set firewall.pf_sekereagle_nas.enabled='1'; uci set firewall.pf_sekerchat.enabled='1'; uci commit firewall; /etc/init.d/firewall reload`，再停用路由器 nginx。`.89` 上原配置未改动。
 
+**入口加固补丁（2026-11-30 晚）**：5173 与 8443 补 `proxy_request_buffering off`（此前只有图库有，聊天与群晖上传的请求体会先落到 `/var` → tmpfs）；5173 补 `proxy_read_timeout/send_timeout 600s`（默认 60s 会掐断空闲 WebSocket，日志已有 101 升级）；`client_body_temp_path` 指到磁盘 `/opt/nginx-body`，任何缓冲不再进内存盘。三处 `X-Forwarded-For` 统一改为覆盖式 `$remote_addr`，与 `apps/api/src/proxy-trust.test.ts` 的网关约定一致（该测试禁止 `proxy_add_x_forwarded_for`）。
+
 **入口加固（2026-11-30）**：路由器 nginx 增加 `server_tokens off`、请求头／体／发送超时收紧、`limit_conn 100/IP`、未知 Host 返回 444（8181／5173 各加 default_server）、扫描路径（`/wp-admin`、`/.env`、`/.git`、`/phpmyadmin`、`*.php` 等）返回 444。**媒体与普通 API 不限流**，只有 `/api/auth/login` 有 10r/m（burst 5）。另装 `banip 1.9.2`，订阅 spamhaus／dshield／firehol1／bruteforceblock 四个高可信度恶意 IP 库，约 6000 条，挂在 `inet banIP` 表的 prerouting／input／forward 上。备份：`nginx.conf.before-hardening-20261130`、`banip.bak-20261130`。未做登录失败推送告警（用户要求略过）。
 
 **DSM 管理界面也已走路由器（2026-11-30）**：新增 `dsm.yuntai.design` → 路由器 `8443` → `https://192.168.31.89:5001`（`proxy_ssl_verify off`）。该域名只在内网 dnsmasq 解析到 `192.168.31.1`，**没有公网 A 记录**，不对外暴露。证书重签为同时覆盖 `yuntai.design` 与 `dsm.yuntai.design`。群晖 `.89` 上的 `acme-sh-syno` 容器已 `stop` 并改为 `restart=no`，群晖不再维护自己的证书；访问群晖请用 `https://dsm.yuntai.design:8443`，不要再用 `https://192.168.31.89:5001`（证书到期后会有警告）。
