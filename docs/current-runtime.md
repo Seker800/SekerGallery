@@ -40,7 +40,7 @@
 
 **回滚**：`uci set firewall.pf_sekereagle_nas.enabled='1'; uci set firewall.pf_sekerchat.enabled='1'; uci commit firewall; /etc/init.d/firewall reload`，再停用路由器 nginx。`.89` 上原配置未改动。
 
-**遗留**：证书续期仍在 `.89`（`acme-sh-syno`），路由器上的是副本；到期前必须把续期迁到路由器或建立同步，否则 2027-02-24 之后证书失效。
+**证书续期已在路由器上（2026-11-30 完成）**：装 `acme-acmesh 3.1.3` + 手动补 `dnsapi/dns_ali.sh`（OpenWrt 包未内置），凭据存于 `/etc/acme/ali.env`（600）并由 acme.sh 写入 `/etc/acme/account.conf`。用阿里云 DNS-01 签发 Let's Encrypt ECC 证书，`--install-cert` 写入 `/etc/nginx/certs/` 且 `--reloadcmd /etc/init.d/nginx reload`。续期由 `/etc/crontabs/root` 每日调用 `acme.sh --cron`（原 OpenWrt 自带 `acme` 服务的 cron 已替换，它管的是另一套 UACME 配置）。已用 `--cron` 实测：识别到下次续期为 2026-12-29 并正确跳过。**HTTPS 生命周期不再依赖 `.89`。**
 
 ## 部署形态
 
