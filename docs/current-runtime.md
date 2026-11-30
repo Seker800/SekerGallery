@@ -64,5 +64,7 @@ ssh SekerDesign '/usr/local/bin/docker ps --filter name=sekereagle --format "{{.
 
 - **备份未重建**，是当前最大缺口；最近一次全量对象备份为 2026-10-18。
 - 群晖上旧图库的 11 个容器保持停止状态作为回退通道，稳定后可再决定是否清理。
-- DSM 的 `/volume1/@tmp/log.db.1` 曾增长到 9.5 GB，`logrotate` 会用 `xz -3` 压缩它并占满 4 线程 CPU；该进程已被手工终止，根因未查。
+- **群晖容器日志驱动（已排查并清理）**：群晖 Container Manager 的默认 Docker 日志驱动是 `db`（实测 `docker info` 为 `LoggingDriver: db`），它把容器 stdout 全部写入 `log.db` 并由日志中心聚合。2026-11-30 迁移期间，临时用 `docker run` 起的拷贝容器未指定日志驱动，tar 的二进制输出被当成日志灌入，23 分钟内写入约 1,390 万条、数据库涨到 9.5 GB，随后 `logrotate` 用单线程 `xz` 压缩它，把 4 线程的群晖压到负载 15。已删除轮转归档与半成品压缩包共 12 GB，活动日志库现为 26 MB。
+  **规矩**：在群晖上临时起容器一律加 `--log-driver=none`；长期服务在 Compose 里写 `json-file` + `max-size`（本项目一直如此，所以图库容器从未触发）。
+- 群晖上原 `baiduapp` 套件（`/var/packages/baiduapp`，restart=always，映射多个卷读写）已按用户要求卸载：停止套件、删除容器、卸载包，容器与包目录均已消失。它同样使用 `db` 驱动，累计约 10 万条日志。
 - 2080 NAS 的 `unattended-upgrades` 处于启用状态，夜间升级或重启会导致短暂中断（容器为 `unless-stopped`，会自行恢复）。
