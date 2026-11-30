@@ -40,6 +40,8 @@
 
 **回滚**：`uci set firewall.pf_sekereagle_nas.enabled='1'; uci set firewall.pf_sekerchat.enabled='1'; uci commit firewall; /etc/init.d/firewall reload`，再停用路由器 nginx。`.89` 上原配置未改动。
 
+**入口加固（2026-11-30）**：路由器 nginx 增加 `server_tokens off`、请求头／体／发送超时收紧、`limit_conn 100/IP`、未知 Host 返回 444（8181／5173 各加 default_server）、扫描路径（`/wp-admin`、`/.env`、`/.git`、`/phpmyadmin`、`*.php` 等）返回 444。**媒体与普通 API 不限流**，只有 `/api/auth/login` 有 10r/m（burst 5）。另装 `banip 1.9.2`，订阅 spamhaus／dshield／firehol1／bruteforceblock 四个高可信度恶意 IP 库，约 6000 条，挂在 `inet banIP` 表的 prerouting／input／forward 上。备份：`nginx.conf.before-hardening-20261130`、`banip.bak-20261130`。未做登录失败推送告警（用户要求略过）。
+
 **DSM 管理界面也已走路由器（2026-11-30）**：新增 `dsm.yuntai.design` → 路由器 `8443` → `https://192.168.31.89:5001`（`proxy_ssl_verify off`）。该域名只在内网 dnsmasq 解析到 `192.168.31.1`，**没有公网 A 记录**，不对外暴露。证书重签为同时覆盖 `yuntai.design` 与 `dsm.yuntai.design`。群晖 `.89` 上的 `acme-sh-syno` 容器已 `stop` 并改为 `restart=no`，群晖不再维护自己的证书；访问群晖请用 `https://dsm.yuntai.design:8443`，不要再用 `https://192.168.31.89:5001`（证书到期后会有警告）。
 
 **证书续期已在路由器上（2026-11-30 完成）**：装 `acme-acmesh 3.1.3` + 手动补 `dnsapi/dns_ali.sh`（OpenWrt 包未内置），凭据存于 `/etc/acme/ali.env`（600）并由 acme.sh 写入 `/etc/acme/account.conf`。用阿里云 DNS-01 签发 Let's Encrypt ECC 证书，`--install-cert` 写入 `/etc/nginx/certs/` 且 `--reloadcmd /etc/init.d/nginx reload`。续期由 `/etc/crontabs/root` 每日调用 `acme.sh --cron`（原 OpenWrt 自带 `acme` 服务的 cron 已替换，它管的是另一套 UACME 配置）。已用 `--cron` 实测：识别到下次续期为 2026-12-29 并正确跳过。**HTTPS 生命周期不再依赖 `.89`。**
