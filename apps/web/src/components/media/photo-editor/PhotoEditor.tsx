@@ -149,6 +149,7 @@ export function PhotoEditor({
   const [draftStatus, setDraftStatus] = useState('');
   const draftQueue = useRef(Promise.resolve());
   const pendingDraftWrites = useRef(0);
+  const closingRef = useRef(false);
   const persistedDraftKey = useRef(JSON.stringify(edits));
   const currentDraftKey = useRef(JSON.stringify(edits));
   currentDraftKey.current = JSON.stringify(edits);
@@ -234,8 +235,8 @@ export function PhotoEditor({
   const [areaSize, setAreaSize] = useState({ width: 640, height: 480 });
   const rendererRef = useRef<ReturnType<typeof createPhotoRenderer> | null>(null);
   const previewRef = useRef<HTMLCanvasElement | null>(null);
-  const latestRef = useRef({ edits, busy, saved, onClose, confirmClose });
-  latestRef.current = { edits, busy, saved, onClose, confirmClose };
+  const latestRef = useRef({ edits, busy, saved, onClose, confirmClose, requestClose });
+  latestRef.current = { edits, busy, saved, onClose, confirmClose, requestClose };
   const viewRef = useRef({ source, compare, tab });
   viewRef.current = { source, compare, tab };
   const renderSequence = useRef(0),
@@ -303,8 +304,29 @@ export function PhotoEditor({
   }
   function requestClose() {
     if (busy) return;
-    if (hasPhotoEdits(edits) && !saved) setConfirmClose(true);
-    else onClose();
+    if (!onDraftChange) {
+      if (hasPhotoEdits(edits) && !saved) setConfirmClose(true);
+      else onClose();
+      return;
+    }
+    if (closingRef.current) return;
+    closingRef.current = true;
+    void (async () => {
+      try {
+        await draftQueue.current;
+        const latestEdits = latestRef.current.edits;
+        const key = JSON.stringify(latestEdits);
+        if (key !== persistedDraftKey.current) {
+          await onDraftChange(photoEditRecipe(latestEdits));
+          persistedDraftKey.current = key;
+        }
+      } catch {
+        closingRef.current = false;
+        setDraftStatus(t('草稿保存失败，请重试。'));
+        return;
+      }
+      onClose();
+    })();
   }
 
   useEffect(() => {
@@ -324,10 +346,7 @@ export function PhotoEditor({
           setConfirmClose(false);
           return;
         }
-        if (!current.busy) {
-          if (hasPhotoEdits(current.edits) && !current.saved) setConfirmClose(true);
-          else current.onClose();
-        }
+        current.requestClose();
       }
       if (event.key === 'Tab') {
         const focusRoot =
@@ -1107,35 +1126,15 @@ export function PhotoEditor({
             className={styles.confirm}
             role="alertdialog"
             aria-modal="true"
-            aria-label={onDraftChange ? t('关闭编辑器？') : t('放弃未保存的修改？')}
+            aria-label={t('放弃未保存的修改？')}
           >
-            <h2>{onDraftChange ? t('关闭编辑器？') : t('放弃未保存的修改？')}</h2>
-            <p>
-              {onDraftChange
-                ? t('关闭后保留编辑草稿，原图不会改变。')
-                : t('原图不会改变，关闭后本次调整将丢失。')}
-            </p>
+            <h2>{t('放弃未保存的修改？')}</h2>
+            <p>{t('原图不会改变，关闭后本次调整将丢失。')}</p>
             <button data-mobile-back type="button" autoFocus onClick={() => setConfirmClose(false)}>
               {t('继续编辑')}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                void (async () => {
-                  if (onDraftChange) {
-                    try {
-                      await draftQueue.current;
-                      await onDraftChange(photoEditRecipe(edits));
-                    } catch {
-                      setDraftStatus(t('草稿保存失败，请重试。'));
-                      return;
-                    }
-                  }
-                  onClose();
-                })();
-              }}
-            >
-              {onDraftChange ? t('保留草稿并关闭') : t('放弃修改')}
+            <button type="button" onClick={onClose}>
+              {t('放弃修改')}
             </button>
           </section>
         </div>

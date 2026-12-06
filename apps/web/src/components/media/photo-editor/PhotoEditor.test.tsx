@@ -1320,3 +1320,75 @@ it('loads desktop preview images with credentialed CORS before reading their pix
   await waitFor(() => expect(screen.getByRole('slider', { name: '曝光' })).toBeEnabled());
   expect(requests).toEqual([{ source: preview, crossOrigin: 'use-credentials' }]);
 });
+
+it('closes without a confirmation and flushes a pending draft first', async () => {
+  let finishDraft!: () => void;
+  const onDraftChange = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finishDraft = resolve;
+      }),
+  );
+  const onClose = vi.fn();
+  render(
+    <PhotoEditor
+      source="/photo.png"
+      name="Photo.png"
+      onClose={onClose}
+      onSave={vi.fn()}
+      onDraftChange={onDraftChange}
+    />,
+  );
+  await waitFor(() => expect(screen.getByRole('slider', { name: '曝光' })).toBeEnabled());
+  fireEvent.change(screen.getByRole('slider', { name: '曝光' }), { target: { value: '0.35' } });
+  fireEvent.click(screen.getByRole('button', { name: '关闭编辑器' }));
+  await waitFor(() =>
+    expect(onDraftChange).toHaveBeenCalledWith(
+      expect.objectContaining({ version: 1, edits: expect.objectContaining({ exposure: 0.35 }) }),
+    ),
+  );
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => finishDraft());
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it('closes an already persisted draft without rewriting it or asking', async () => {
+  const onDraftChange = vi.fn().mockResolvedValue(undefined);
+  const onClose = vi.fn();
+  render(
+    <PhotoEditor
+      source="/photo.png"
+      name="Photo.png"
+      onClose={onClose}
+      onSave={vi.fn()}
+      initialEdits={{ ...DEFAULT_PHOTO_EDITS, exposure: 0.24 }}
+      onDraftChange={onDraftChange}
+    />,
+  );
+  await waitFor(() => expect(screen.getByRole('slider', { name: '曝光' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '关闭编辑器' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(onDraftChange).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});
+
+it('keeps the editor open and reports a failed draft write on close', async () => {
+  const onDraftChange = vi.fn().mockRejectedValue(new Error('offline'));
+  const onClose = vi.fn();
+  render(
+    <PhotoEditor
+      source="/photo.png"
+      name="Photo.png"
+      onClose={onClose}
+      onSave={vi.fn()}
+      onDraftChange={onDraftChange}
+    />,
+  );
+  await waitFor(() => expect(screen.getByRole('slider', { name: '曝光' })).toBeEnabled());
+  fireEvent.change(screen.getByRole('slider', { name: '曝光' }), { target: { value: '0.35' } });
+  fireEvent.click(screen.getByRole('button', { name: '关闭编辑器' }));
+  await waitFor(() => expect(screen.getByText('草稿保存失败，请重试。')).toBeInTheDocument());
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});

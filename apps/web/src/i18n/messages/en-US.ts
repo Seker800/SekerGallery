@@ -858,10 +858,6 @@ export const enUS = {
   '此照片暂不支持编辑。': 'This photo cannot be edited yet.',
   '草稿保存失败，请重试。': 'Draft save failed. Please retry.',
   复制编辑参数: 'Copy edit settings',
-  '关闭编辑器？': 'Close editor?',
-  '关闭后保留编辑草稿，原图不会改变。':
-    'Your edit draft will be kept. The original stays unchanged.',
-  保留草稿并关闭: 'Keep draft and close',
   套用编辑参数: 'Apply edit settings',
   批量套用编辑参数: 'Apply edit settings in batch',
   '照片 {{value1}}': 'Photo {{value1}}',
