@@ -1,6 +1,6 @@
 # 现用运行状态与交接
 
-> 状态：现行 | 核验日期：2026-11-30 21:45（北京时间） | 对应提交：API `5a67e72f`、web `22b9e92b`、worker `176b06e5`（nas-media 派生 `main-176b06e5-cuda`，源码补丁 `4c7089db`；叠加 `compose.media-capabilities.yml`）
+> 状态：现行 | 核验日期：2026-12-06 23:42（北京时间） | 对应提交：API `5a67e72f`、web `9cb8ecfd`、worker `176b06e5`（nas-media 派生 `main-176b06e5-cuda`，源码补丁 `4c7089db`；叠加 `compose.media-capabilities.yml`）
 >
 > 本文只记录现用部署事实与接手顺序。迁移过程、容量核对与取舍见
 > [2080 NAS 迁移计划](plans/migration-2080-nas-2026-11-30.md)。设计边界见 [architecture](../architecture.md)，
@@ -16,7 +16,7 @@
 | 数据库 | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test` |
 | 对象存储 | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000` |
 | 旧栈残留 | `.146` 上旧 compose 的应用容器均已 `Exited (0)`；**旧 PostgreSQL 已于 2026-11-30 21:58 停止且 `restart=no`，数据卷 `sekereagle-nas-staging_sekereagle_postgres` 保留**，仅作回滚快照（冻结在迁移时刻），不再运行 |
-| 应用镜像 | api／operations／library-reader／share-renderer `sekereagle/api:main-5a67e72f`；web `sekereagle/web:main-22b9e92b`；nas-media `sekereagle/worker:main-176b06e5-cuda`（基于 176b06e5 的直连 CUDA 补丁）；postgres `pgvector/pgvector:0.8.6-pg16`；gateway 与本地 minio 中继 `nginx:1.31-alpine` |
+| 应用镜像 | api／operations／library-reader／share-renderer `sekereagle/api:main-5a67e72f`；web `sekereagle/web:main-9cb8ecfd`；nas-media `sekereagle/worker:main-176b06e5-cuda`（基于 176b06e5 的直连 CUDA 补丁）；postgres `pgvector/pgvector:0.8.6-pg16`；gateway 与本地 minio 中继 `nginx:1.31-alpine` |
 | 容器 | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO） |
 | 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足） |
 | 备份 | **未重建**。原 `scripts/backup/backup.py` 校验的是旧 Mac 部署的容器名，对现网无效，当前没有自动备份 |
@@ -25,6 +25,13 @@
 | 计算节点 | Mac 与 Windows 均已退出图库；计算协调器不再运行 |
 | 证书 | ZeroSSL，`CN=yuntai.design`，有效期至 2027-02-24 23:59:59 UTC（2026-11-26 起）；自动续期在 `.89` 上由 `acme-sh-syno` 执行 |
 | 计数 | 从运行检查点读取，本文不维护动态值（本次迁移基线：MATERIAL 64,973、PHOTO 58,909、合计 133,117） |
+
+## 网页编辑器关闭确认移除（2026-12-06）
+
+- web 镜像更新为 `sekereagle/web:main-9cb8ecfd`（源码提交 `9cb8ecfdb7c5398eec7bc68a14de71dc28446d3f`）；其余服务镜像与容器未变，web 容器 healthy、0 重启，`/api/health/ready` 返回 200。
+- 线上首页 SHA-256 `720393a113fcbca29314edac74c741db3207eed8b1a3edc58300b47b260b9429`、`assets/PhotoEditor-DxivVqdX.js` SHA-256 `eb601e61ee6e804c2f7f127c20c7558a6b386aa2c58a0aea73ffdc15bd9eb59b`，与本机固定测试图库已做关闭流程验收的构建逐字节一致。
+- 行为：有草稿时关闭编辑器先补写未落盘草稿再退出，不再弹确认框；写入失败留在编辑器并提示重试。无草稿保存的开发测试页仍保留放弃修改确认。
+- 回退：`cp maintenance/main-9cb8ecfd/compose.routeA.yml.before compose.routeA.yml && docker compose -f compose.routeA.yml up -d --no-deps web`；NAS 记录与构建上下文在 `maintenance/main-9cb8ecfd/`。
 
 ## 边缘入口（2026-11-30 切换）
 
