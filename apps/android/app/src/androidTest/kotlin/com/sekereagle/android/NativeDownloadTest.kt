@@ -76,35 +76,31 @@ class NativeDownloadTest {
     }
 
     private fun rows(): Set<Uri> {
-        val args =
-            Bundle().apply {
-                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
-                putString(
-                    android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
-                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-                )
-                putStringArray(
-                    android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
-                    arrayOf("Download/SekerEagle/"),
-                )
-            }
-        return context.contentResolver
-            .query(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.MediaColumns._ID),
-                args,
-                null,
-            )!!
-            .use { cursor ->
-                buildSet {
-                    while (cursor.moveToNext()) add(
-                        ContentUris.withAppendedId(
-                            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                            cursor.getLong(0),
-                        )
+        fun query(collection: Uri, path: String): Set<Uri> {
+            val args =
+                Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                    putString(
+                        android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+                    )
+                    putStringArray(
+                        android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                        arrayOf(path),
                     )
                 }
-            }
+            return context.contentResolver
+                .query(collection, arrayOf(MediaStore.MediaColumns._ID), args, null)!!
+                .use { cursor ->
+                    buildSet {
+                        while (cursor.moveToNext())
+                            add(ContentUris.withAppendedId(collection, cursor.getLong(0)))
+                    }
+                }
+        }
+        return query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "Pictures/SekerEagle/") +
+            query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Movies/SekerEagle/") +
+            query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "Download/SekerEagle/")
     }
 
     @Test

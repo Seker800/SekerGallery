@@ -102,7 +102,8 @@ export async function decodeShareSource(
   abortSignal?: AbortSignal,
 ): Promise<string> {
   if (requiresHeifDecode(mimeType, inputPath)) {
-    const decoded = join(directory, 'decoded.png');
+    // heif-dec's PNG encoding dominates a camera HEIC render; lossless TIFF is ~8x faster.
+    const decoded = join(directory, 'decoded.tiff');
     await decodeHeifFile(inputPath, decoded, abortSignal);
     return decoded;
   }
@@ -212,10 +213,12 @@ export async function renderShareJpeg(
     for (const quality of QUALITY_STEPS) {
       if (quality < budget.minQuality) break;
       abortSignal?.throwIfAborted();
+      // mozjpeg encodes ~8x slower for ~25% smaller files; the byte ceiling is far above
+      // typical 4K output, so interactive shares favor the fast encoder.
       const buffer = await sharp(raw.data, {
         raw: { width: raw.width, height: raw.height, channels: raw.channels },
       })
-        .jpeg({ quality, mozjpeg: true })
+        .jpeg({ quality })
         .toBuffer();
       const rendered = { buffer, width: raw.width, height: raw.height, byteSize: buffer.length };
       fallback = rendered;

@@ -221,7 +221,12 @@ fun NativeViewer(
                         Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
-                        ViewerTool(Icons.Outlined.DeleteOutline, "删除", !state.busy && !shareBusy) {
+                        ViewerTool(
+                            Icons.Outlined.DeleteOutline,
+                            "删除",
+                            !state.busy && !shareBusy,
+                            Modifier.weight(1f),
+                        ) {
                             deleting = true
                         }
                         ViewerTool(
@@ -229,16 +234,35 @@ fun NativeViewer(
                             else Icons.Outlined.FavoriteBorder,
                             if (asset.favorite) "取消收藏" else "收藏",
                             !state.busy && !shareBusy,
+                            Modifier.weight(1f),
                             tint = if (asset.favorite) Color(0xFFFF8AA5) else Color.White,
                             caption = if (asset.favorite) "已收藏" else "收藏",
                         ) {
                             model.toggleFavorite(asset.id)
                         }
                         if (!asset.video)
-                            ViewerTool(Icons.Outlined.Edit, "编辑", !state.busy && !shareBusy) {
+                            ViewerTool(
+                                Icons.Outlined.Edit,
+                                "编辑",
+                                !state.busy && !shareBusy,
+                                Modifier.weight(1f),
+                            ) {
                                 editing = true
                             }
-                        ViewerTool(Icons.Outlined.Share, "分享", !state.busy && !shareBusy) {
+                        ViewerTool(
+                            Icons.Outlined.Download,
+                            "下载",
+                            !state.busy && !shareBusy,
+                            Modifier.weight(1f),
+                        ) {
+                            model.downloadAssets(listOf(asset))
+                        }
+                        ViewerTool(
+                            Icons.Outlined.Share,
+                            "分享",
+                            !state.busy && !shareBusy,
+                            Modifier.weight(1f),
+                        ) {
                             startShare(false)
                         }
                     }
@@ -371,6 +395,7 @@ private fun ViewerTool(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
     tint: Color = Color.White,
     caption: String = label,
     action: () -> Unit,
@@ -378,7 +403,7 @@ private fun ViewerTool(
     TextButton(
         onClick = action,
         enabled = enabled,
-        modifier = Modifier.height(48.dp).width(64.dp),
+        modifier = modifier.height(48.dp).widthIn(min = 0.dp),
         contentPadding = PaddingValues(0.dp),
         colors = ButtonDefaults.textButtonColors(contentColor = tint),
     ) {

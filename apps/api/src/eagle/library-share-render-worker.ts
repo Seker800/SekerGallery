@@ -251,7 +251,11 @@ export class LibraryShareRenderWorker {
       if (this.stopping) await this.releaseOnShutdown(job);
       else if (error instanceof ShareRenderCancelledError || controller.signal.aborted)
         await this.markCancelled(job);
-      else await this.fail(job, this.errorCode(error));
+      else {
+        const code = this.errorCode(error);
+        console.error('Share render job failed:', job.id, code);
+        await this.fail(job, code);
+      }
     } finally {
       watcherClosed = true;
       if (watcherTimer) clearTimeout(watcherTimer);

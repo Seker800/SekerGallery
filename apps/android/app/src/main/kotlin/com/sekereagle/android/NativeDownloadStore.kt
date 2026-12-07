@@ -13,29 +13,57 @@ import java.io.IOException
 class NativeDownloadStore(context: Context) {
     private val resolver = context.applicationContext.contentResolver
 
+    private data class Target(val collection: Uri, val relativePath: String)
+
+    // Gallery apps only index rows in their own Images/Video collections, not Downloads.
+    private val pictureTarget =
+        Target(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            Environment.DIRECTORY_PICTURES + "/SekerEagle/",
+        )
+    private val videoTarget =
+        Target(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            Environment.DIRECTORY_MOVIES + "/SekerEagle/",
+        )
+    private val downloadTarget =
+        Target(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            Environment.DIRECTORY_DOWNLOADS + "/SekerEagle/",
+        )
+    private val targets = listOf(pictureTarget, videoTarget, downloadTarget)
+
     /** Removes rows left pending by a previous process death; no completed download is touched. */
     fun cleanupPending() {
         runCatching {
-            resolver.query(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.MediaColumns._ID),
-                MediaStore.MediaColumns.IS_PENDING + "=1 AND " +
-                    MediaStore.MediaColumns.RELATIVE_PATH + "=?",
-                arrayOf(Environment.DIRECTORY_DOWNLOADS + "/SekerEagle/"),
-                null,
-            )?.use { cursor ->
-                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-                while (cursor.moveToNext()) {
-                    val uri =
-                        android.content.ContentUris.withAppendedId(
-                            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                            cursor.getLong(idColumn),
-                        )
-                    resolver.delete(uri, null, null)
+            for (target in targets)
+                resolver.query(
+                    target.collection,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    MediaStore.MediaColumns.IS_PENDING + "=1 AND " +
+                        MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                    arrayOf(target.relativePath),
+                    null,
+                )?.use { cursor ->
+                    val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                    while (cursor.moveToNext()) {
+                        val uri =
+                            android.content.ContentUris.withAppendedId(
+                                target.collection,
+                                cursor.getLong(idColumn),
+                            )
+                        resolver.delete(uri, null, null)
+                    }
                 }
-            }
         }
     }
+
+    private fun target(mime: String): Target =
+        when {
+            mime.startsWith("image/") -> pictureTarget
+            mime.startsWith("video/") -> videoTarget
+            else -> downloadTarget
+        }
 
     fun save(
         session: NativeSession,
@@ -54,6 +82,7 @@ class NativeDownloadStore(context: Context) {
         val size = metadata.getLong("byteSize")
         val mime = metadata.getString("mimeType")
         NativeDownloadPolicy.validate(size, mime)
+        val target = target(mime)
         val values =
             ContentValues().apply {
                 put(
@@ -61,15 +90,12 @@ class NativeDownloadStore(context: Context) {
                     NativeDownloadPolicy.fileName(metadata.getString("originalName")),
                 )
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/SekerEagle/",
-                )
+                put(MediaStore.MediaColumns.RELATIVE_PATH, target.relativePath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
         cancellation.check()
         val uri =
-            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            resolver.insert(target.collection, values)
                 ?: throw IOException("无法创建下载文件")
         try {
             progress(0, size)

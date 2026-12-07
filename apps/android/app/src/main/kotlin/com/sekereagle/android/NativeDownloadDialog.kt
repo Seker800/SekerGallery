@@ -45,7 +45,10 @@ internal fun NativeDownloadDialog(
                         Text("${state.bytes / 1024} / ${state.size / 1024} KB", color = NativeMuted)
                     } else LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                Text("保存到：Download/SekerEagle", color = NativeMuted)
+                Text(
+                    "保存到：Pictures/SekerEagle（视频为 Movies/SekerEagle）",
+                    color = NativeMuted,
+                )
                 Text(
                     if (state.running)
                         "关闭此窗口后下载继续，可从通知栏或图库下方进度条重新打开。应用进程被系统终止后，需重新选择未完成项。"

@@ -94,16 +94,9 @@ class NativeGalleryTest {
 
     private fun verifyOriginalDownloads() {
         val session = NativeSession.open(context, credentials.getString("origin"))
-        val collection = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
-        fun rows(): Set<android.net.Uri> =
+        fun savedRows(collection: android.net.Uri, path: String): Set<android.net.Uri> =
             context.contentResolver
-                .query(
-                    collection,
-                    arrayOf("_id"),
-                    "relative_path = ?",
-                    arrayOf("Download/SekerEagle/"),
-                    null,
-                )!!
+                .query(collection, arrayOf("_id"), "relative_path = ?", arrayOf(path), null)!!
                 .use { cursor ->
                     buildSet {
                         while (cursor.moveToNext()) add(
@@ -114,6 +107,19 @@ class NativeGalleryTest {
                         )
                     }
                 }
+        fun rows(): Set<android.net.Uri> =
+            savedRows(
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                "Pictures/SekerEagle/",
+            ) +
+                savedRows(
+                    android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    "Movies/SekerEagle/",
+                ) +
+                savedRows(
+                    android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    "Download/SekerEagle/",
+                )
         val before = rows()
         try {
             val first = firstAsset()
