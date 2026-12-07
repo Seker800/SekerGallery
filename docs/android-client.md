@@ -1,5 +1,15 @@
 # 安卓客户端与手机备份
 
+## 0.9.40 大图下载入口与分享渲染提速（2026-12-07）
+
+本机安装包为 `apps/android/app/build/outputs/apk/debug/app-debug.apk`，versionCode57、versionName 0.9.40，调试 APK SHA-256 `5be62c5fde9b2c9eb8b4ad0d571ae6be294aff06df570ebf439020f3d779a33f`。2026-12-07 08:20 安装到 Android 36 arm64 模拟器（固定测试图库）；物理手机与平板未在本轮安装。
+
+- 单张大图底部工具栏新增「下载」，复用现有原图下载队列与进度弹窗。此前「下载」只在批量选择里，而安卓系统分享面板不提供“保存到本地”，单张照片没有保存入口。
+- 下载位置从 `Download/SekerEagle` 改为系统相册：图片写入 `MediaStore.Images` 的 `Pictures/SekerEagle/`，视频写入 `MediaStore.Video` 的 `Movies/SekerEagle/`，其他文件仍进 `Download/SekerEagle`；完成前 `IS_PENDING=1`，进程被杀后按三个集合清理未完成行。
+- 模拟器实测：打开一张图片 → 点「下载」→ 弹窗「已保存 1 / 1 项」→ MediaStore Images 出现 `Pictures/SekerEagle/sekereagle-send.png`（2,559,067 字节）；测试文件与行已清理，固定预览已恢复。设备测试 `NativeDownloadTest`／`NativeGalleryTest` 的目录断言同步改为三个集合。
+- 同版服务端分享渲染提速（`share-renderer`）：HEIC 中间文件改无损 TIFF、JPEG 改快速编码、失败重试等待 5 秒改 1 秒，详见[大图复制与分享版](image-copy.md)。
+- 未验证：物理手机覆盖安装、真实 HEIC 分享耗时与保存到相册后的系统相册显示。
+
 ## 0.9.39 分享图下载离开主线程（2026-11-24）
 
 本机安装包为 `apps/android/app/build/outputs/apk/debug/app-debug.apk`，versionCode56、versionName 0.9.39，调试 APK SHA-256 `4f76668c076217b182ad180f062bda5c6e3a57a6252288b0ffc685538ca5e61c`。2026-11-24 23:17 安装到小米 Pad 7 Ultra（25032RP42C）。

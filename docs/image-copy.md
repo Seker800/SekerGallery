@@ -1,6 +1,6 @@
 # 大图复制与分享版
 
-状态：现行；核验日期：2026-11-24；对应提交：22b9e92b。
+状态：现行；核验日期：2026-12-07；对应提交：facd5de2。
 
 素材和照片共用同一个复制/分享入口。普通查看器、照片组预览、查重比较和右键菜单都请求服务端生成的分享版，不再直接复制 1600px 浏览预览；向量工作台的大图查看器只持有预览地址、没有完整素材对象，仍保留旧的预览复制，不在本功能范围内。
 
@@ -50,6 +50,14 @@
 - 队列行是临时的：READY/FAILED/CANCELLED 超过 1 小时清理；永久结果在 rendition。
 - 专用 `LibraryShareRendererState` 记录渲染进程心跳；API 状态的 `rendererOnline` 只用于说明“等待渲染服务”，不混入媒体 worker 心跳。
 
+## 渲染提速（2026-12-07）
+
+- HEIC 解码中间文件由 PNG 改为无损 TIFF：`heif-dec` 的 PNG 编码占了相机 HEIC 渲染的大头，TIFF 写出和回读都快约一个数量级。
+- 分享 JPEG 从 mozjpeg 改为普通编码：文件约大 25%，仍远低于 15MB 上限，编码快约 8 倍。
+- 可重试失败的重试等待从 5 秒改为 1 秒；失败原因写入 share-renderer 日志（错误码 + 任务 id）。
+- 生产容器基准（3072×4096 HEIC，同一原图，`renderShareImage` 全流程含对象存储读取）：优化前 3.54 秒（`heif-dec` 2.29 秒、JPEG q90 0.88 秒），优化后 0.48 秒（读取 0.07 秒、TIFF 解码 0.25 秒、编码 0.16 秒），输出 1,648,240 字节（mozjpeg 旧版 1,304,472 字节）。
+- 规格 `share-v1:edge=4096:bytes=15728640:min=60` 不变，已生成的永久分享版继续按规格命中缓存，不会重渲染。
+
 ## 网关
 
 - 结果下载路径 `/api/{eagle|photos}/assets/<uuid>/renditions/<uuid>/content` 使用 `proxy_read_timeout 120s` 作为慢网络安全网。
@@ -76,6 +84,7 @@
 - 架构门禁：`architecture:check`、`test:architecture`；新表登记在 media 能力，`SHARE_JPEG` 属于 rendition，新增进程写入 process-map。
 - 2026-11-24 本机真实端（网页，本地 Compose API／Web／share-renderer／Postgres／MinIO）：登录后打开 9000×6000、47MB 测试图；首次复制生成 5.5MB `SHARE_JPEG`，系统剪贴板出现 PNG（31.5MB）及 JPEG 等表示；第二次复制直接命中缓存（`LibraryShareRender` 1 行、`SHARE_JPEG` 1 条，无新渲染）；右键菜单复制显示浮动阶段“正在压缩 4K 已用 4 秒”，完成后生成同一永久分享版；取消 PROCESSING 后队列为 CANCELLED、没有结果 renditions。网关 `nginx -t` 通过，120 秒内容路径在配置中。测试资产没有金字塔，查看器对 `/pyramid` 的 404 是夹具缺失，不是分享图错误。
 - 2026-11-24 成品镜像与生产：最终 API 镜像通过 `npm run test:api-image -- sekereagle/api:main-22b9e92b`，隔离启动、107 项迁移、readiness 200、匿名 401、独立 operations 与 share-renderer 启动并优雅退出 0；完整 `test:library-integration` 0 失败，含历史升级与全量恢复。NAS 生产发布 `main-22b9e92b` 启用独立 `share-renderer`（healthy、0 重启、心跳新鲜），网关“分享结果内容 120 秒”路由生效，公网首页／readiness 200、匿名分享任务 401。发布时未产生 `LibraryShareRender`／`SHARE_JPEG` 行。
+- 2026-12-07 提速发布：API 镜像 `sekereagle/api:main-facd5de2` 通过 `npm run test:api-image`（产物逐字节一致、隔离启动、迁移、readiness 200、匿名 401、独立执行器优雅退出 0）；NAS 只重建 `share-renderer` 容器（healthy、心跳新鲜、0 重启），api／operations／library-reader 容器保持原进程，compose 已指向新 tag、下次重建生效。上线后在同一容器重跑上述基准：3.54 秒 → 0.48 秒。未验证：真实手机分享全流程与失败重试路径（错误日志已加，等待自然遇到）。
 - 尚未完成：登录后的生产分享复制交互、NAS 真实 HEIC/RAW 分享渲染耗时与内存峰值、桌面真实窗口、安卓固定测试图库和真实相机 RAW 分享复制。不能以单测或本机 Compose 结果替代这些现场验证。
 
 ## 边界
