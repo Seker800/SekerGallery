@@ -368,6 +368,7 @@ internal fun NativeLibraryPage(
                                 selected = entry.item.id in state.selected,
                                 trash = state.trash,
                                 active = active,
+                                reloadEpoch = state.reloadEpoch,
                                 onOpen = { model.openAsset(entry.item.id) },
                                 onLongPress = {
                                     haptics.performHapticFeedback(
@@ -505,6 +506,7 @@ private fun NativeGridAssetCell(
     selected: Boolean,
     trash: Boolean,
     active: Boolean,
+    reloadEpoch: Int,
     onOpen: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -523,6 +525,7 @@ private fun NativeGridAssetCell(
             ContentScale.Crop,
             cacheVersion = asset.cacheVersion,
             active = active,
+            reloadKey = reloadEpoch,
         )
         if (selecting) {
             Icon(

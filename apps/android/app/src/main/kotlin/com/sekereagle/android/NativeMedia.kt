@@ -23,6 +23,7 @@ fun NativeImage(
     scale: ContentScale = ContentScale.Fit,
     cacheVersion: String? = null,
     active: Boolean = true,
+    reloadKey: Int = 0,
 ) {
     val version = cacheVersion ?: repo.imageVersion(path)
     var retry by remember(path, version) { mutableIntStateOf(0) }
@@ -31,12 +32,13 @@ fun NativeImage(
     var error by remember(repo, path, version) { mutableStateOf(false) }
     val cancellation = remember(repo, path, version, active) { NativeTransferCancellation() }
     DisposableEffect(cancellation) { onDispose { cancellation.cancel() } }
-    LaunchedEffect(repo, path, full, version, retry, active) {
+    LaunchedEffect(repo, path, full, version, retry, active, reloadKey) {
         if (!active) {
             cancellation.cancel()
             return@LaunchedEffect
         }
-        image = null
+        // A reload retries failed images but must not flash images that already loaded.
+        if (image != null) return@LaunchedEffect
         error = false
         if (path != null)
             try {

@@ -1,5 +1,14 @@
 # 安卓客户端与手机备份
 
+## 0.9.41 刷新重试失败的缩略图（2026-12-07）
+
+本机安装包为 `apps/android/app/build/outputs/apk/debug/app-debug.apk`，versionCode58、versionName 0.9.41，调试 APK SHA-256 `80d9adb1e01068ec79ee3fc17124123951d86300e56cc81fa2da420233621160`。2026-12-07 08:52 覆盖安装到小米 25128PNA1C 与 Android 36 arm64 模拟器，启动后图库正常加载。
+
+- 症状：网络抖动后部分缩略图停在“预览暂不可用”，图库内下拉刷新或菜单「刷新」都不恢复，必须退出 App 重进才会重新加载。
+- 根因：`NativeImage` 的失败状态按（仓库、路径、版本）记忆；刷新只重读列表数据，素材路径与版本没变化，加载副作用不会重启，失败状态一直保留。退出重进会重建界面组合，所以能恢复。
+- 修复：`GalleryState` 增加 `reloadEpoch`，每次 `refreshWindow`（下拉刷新与菜单刷新共用）递增；网格把 `reloadEpoch` 作为 `reloadKey` 传给 `NativeImage`。刷新时未加载成功的单元格重新请求，已加载的图片不会被清空闪烁。
+- 验证（固定测试图库模拟器，真实故障注入）：清空图片缓存 + 移除 ADB reverse 模拟断网 + 滚动重排，使顶部 15 张缩略图加载失败；修复前点「刷新」后 15 张仍显示占位，修复后点「刷新」后全部恢复（占位 0）。安卓 native boundary 与 JVM 单测、构建通过。
+
 ## 0.9.40 大图下载入口与分享渲染提速（2026-12-07）
 
 本机安装包为 `apps/android/app/build/outputs/apk/debug/app-debug.apk`，versionCode57、versionName 0.9.40，调试 APK SHA-256 `5be62c5fde9b2c9eb8b4ad0d571ae6be294aff06df570ebf439020f3d779a33f`。2026-12-07 08:20 安装到 Android 36 arm64 模拟器（固定测试图库）；08:35 用 `adb install -r` 覆盖安装到小米 25128PNA1C（同一调试签名），应用启动后图库正常加载、会话保留；平板未安装。

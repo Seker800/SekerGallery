@@ -49,6 +49,7 @@ data class GalleryState(
     val imageSearchStatus: String? = null,
     val loading: Boolean = false,
     val refreshing: Boolean = false,
+    val reloadEpoch: Int = 0,
     val loaded: Boolean = false,
     val error: String? = null,
     val readRetry: NativeReadRetry? = null,
@@ -609,6 +610,7 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
                 loadingPrevious = false,
                 prefetchPrevious = false,
                 refreshing = true,
+                reloadEpoch = snapshot.reloadEpoch + 1,
                 error = null,
                 readRetry = null,
             )
