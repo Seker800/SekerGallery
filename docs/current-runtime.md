@@ -1,6 +1,6 @@
 # 现用运行状态与交接
 
-> 状态：现行 | 核验日期：2026-12-07 08:30（北京时间） | 对应提交：API `facd5de2`（share-renderer；api／operations／library-reader 仍运行 `5a67e72f`）、web `9cb8ecfd`、worker `176b06e5`（nas-media 派生 `main-176b06e5-cuda`，源码补丁 `4c7089db`；叠加 `compose.media-capabilities.yml`）
+> 状态：现行 | 核验日期：2026-12-09（北京时间） | 对应提交：API `facd5de2`（share-renderer；api／operations／library-reader 仍运行 `5a67e72f`）、web `261cb1ed`、worker `176b06e5`（nas-media 派生 `main-176b06e5-cuda`，源码补丁 `4c7089db`；叠加 `compose.media-capabilities.yml`）
 >
 > 本文只记录现用部署事实与接手顺序。迁移过程、容量核对与取舍见
 > [2080 NAS 迁移计划](plans/migration-2080-nas-2026-11-30.md)。设计边界见 [architecture](../architecture.md)，
@@ -16,7 +16,7 @@
 | 数据库 | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test` |
 | 对象存储 | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000` |
 | 旧栈残留 | `.146` 上旧 compose 的应用容器均已 `Exited (0)`；**旧 PostgreSQL 已于 2026-11-30 21:58 停止且 `restart=no`，数据卷 `sekereagle-nas-staging_sekereagle_postgres` 保留**，仅作回滚快照（冻结在迁移时刻），不再运行 |
-| 应用镜像 | share-renderer `sekereagle/api:main-facd5de2`（2026-12-07 只重建该容器）；api／operations／library-reader 运行 `sekereagle/api:main-5a67e72f`，compose 已指向 `main-facd5de2`、下次重建生效；web `sekereagle/web:main-9cb8ecfd`；nas-media `sekereagle/worker:main-176b06e5-cuda`（基于 176b06e5 的直连 CUDA 补丁）；postgres `pgvector/pgvector:0.8.6-pg16`；gateway 与本地 minio 中继 `nginx:1.31-alpine` |
+| 应用镜像 | share-renderer `sekereagle/api:main-facd5de2`（2026-12-07 只重建该容器）；api／operations／library-reader 运行 `sekereagle/api:main-5a67e72f`，compose 已指向 `main-facd5de2`、下次重建生效；web `sekereagle/web:main-261cb1ed`；nas-media `sekereagle/worker:main-176b06e5-cuda`（基于 176b06e5 的直连 CUDA 补丁）；postgres `pgvector/pgvector:0.8.6-pg16`；gateway 与本地 minio 中继 `nginx:1.31-alpine` |
 | 容器 | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO） |
 | 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足） |
 | 备份 | **未重建**。原 `scripts/backup/backup.py` 校验的是旧 Mac 部署的容器名，对现网无效，当前没有自动备份 |
@@ -40,6 +40,15 @@
 - 部署：镜像 `docker save | gzip | ssh` 到 2080nas `docker load`；`compose.routeA.yml` 的 5 处 api tag 更新为 `main-facd5de2`，仅执行 `docker compose up -d --no-deps share-renderer`。api／operations／library-reader 容器未重建，继续运行 `main-5a67e72f`。
 - 验证：新容器 healthy、0 重启、心跳新鲜；在同一容器内用生产的 3072×4096 HEIC 原图跑基准，整图渲染 3.54 秒 → 0.48 秒，输出 1,648,240 字节。未验证：真实手机分享全流程（安卓 0.9.40 安装后由用户操作）。
 - 回退：`cp maintenance/main-facd5de2/compose.routeA.yml.before compose.routeA.yml && docker compose -f compose.routeA.yml up -d --no-deps share-renderer`；旧镜像 `sekereagle/api:main-5a67e72f` 仍在 NAS。
+
+## 拉直裁剪范围修复（2026-12-09）
+
+- 代码提交 `261cb1ed`；web 镜像 `sekereagle/web:main-261cb1ed`（linux/amd64，nginx 1.31.7，74,034,520 字节）。
+- 变更：拉直后裁剪可移动与可缩放范围按旋转后照片的真实多边形计算；原实现把范围限制在居中的内接矩形，照片四边附近可裁剪却到不了、拖到隐形边界会停住。导出仍保证不出现空白角，草稿参数（cropX/cropY 0..1）格式不变。
+- 构建与部署：本机与 2080nas 当前均无法访问 Docker Hub（registry TLS 超时，amd64 manifest 拉取失败），未能在本机执行完整 `apps/web/Dockerfile` 的 node 构建阶段；按该 Dockerfile 相同步骤（library-core → photo-render-core → web）构建静态产物，用 2080nas 现用的 `nginx:1.31-alpine`（amd64，导出后本机加载）与仓库 `apps/web/nginx.conf` 组装最终镜像。镜像经 `docker save | ssh | docker load` 到 2080nas，`compose.routeA.yml` 仅 web tag 改为 `main-261cb1ed`，`docker compose up -d --no-deps web`。
+- 验证：web 容器 healthy、0 重启；`/api/health/ready` 返回 200；线上 `index.html` SHA-256 `fb315faaff42241f3ba41ffe2ebb144b1b27cbb382d3b325f46490153fd78e0e`、`assets/PhotoEditor-Dafzpie8.js` SHA-256 `5f73663e179b0284e1e9732b9a4416b81fb82ee2cb2b0ee5012fdea6028f0d24`，与镜像内文件及本机构建逐字节一致；匿名访问生产首页 200、登录页正常渲染（匿名会话探测返回 401 属预期）。
+- 未验证：登录后的生产编辑操作未由自动化执行（无生产账号）；裁剪行为已在本机开发页用真实鼠标与触摸验证，生产资源与验证构建逐字节一致。
+- 回退：`cp maintenance/main-261cb1ed/compose.routeA.yml.before compose.routeA.yml && docker compose -f compose.routeA.yml up -d --no-deps web`；旧镜像 `sekereagle/web:main-9cb8ecfd` 仍在 NAS。
 
 ## 边缘入口（2026-11-30 切换）
 
