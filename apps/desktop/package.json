@@ -17,8 +17,8 @@
     "package:win": "npm run build && electron-builder --win portable --x64"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.0.5",
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
     "electron": "43.8.1",
     "electron-builder": "26.18.0",
     "esbuild": "^0.25.12",

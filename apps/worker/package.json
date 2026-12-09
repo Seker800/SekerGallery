@@ -12,8 +12,8 @@
     "test:leases": "node --require ts-node/register --experimental-test-coverage --test-coverage-include=src/tag-build-lease.ts --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test src/tag-build-lease.test.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1161.0",
-    "@nestjs/common": "12.3.2",
+    "@aws-sdk/client-s3": "^3.1185.0",
+    "@nestjs/common": "12.6.3",
     "@prisma/client": "7.10.1",
     "@sekereagle/config": "*",
     "@sekereagle/eagle-filter-core": "*",
@@ -24,10 +24,10 @@
     "@sekereagle/vector-core": "*",
     "exifr": "^7.1.3",
     "pg": "^8.23.0",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "esbuild": "0.25.12",
     "ts-node": "^10.9.2",
