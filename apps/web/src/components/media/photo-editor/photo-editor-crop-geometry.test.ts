@@ -90,3 +90,149 @@ it('fixed corner resizing preserves the opposite corner and side resizing preser
   expect(side.x).toBe(before.x);
   expect(Math.abs(side.y + side.height / 2 - before.y - before.height / 2)).toBeLessThanOrEqual(1);
 });
+
+/** Signed distance of the nearest crop corner to the rotated photo polygon edges. */
+function cornerMargin(
+  width: number,
+  height: number,
+  edits: PhotoEdits,
+  rect: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  },
+) {
+  const rotated = edits.rotation % 180 !== 0;
+  const baseWidth = rotated ? height : width;
+  const baseHeight = rotated ? width : height;
+  const radians = ((edits.straighten ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(radians),
+    sin = Math.sin(radians);
+  const orientedWidth = baseWidth * Math.abs(cos) + baseHeight * Math.abs(sin);
+  const orientedHeight = baseWidth * Math.abs(sin) + baseHeight * Math.abs(cos);
+  return Math.min(
+    ...[
+      [rect.x, rect.y],
+      [rect.x + rect.width, rect.y],
+      [rect.x, rect.y + rect.height],
+      [rect.x + rect.width, rect.y + rect.height],
+    ].map(([px, py]) => {
+      const dx = px! - orientedWidth / 2,
+        dy = py! - orientedHeight / 2;
+      const qx = cos * dx + sin * dy,
+        qy = -sin * dx + cos * dy;
+      return Math.min(baseWidth / 2 - Math.abs(qx), baseHeight / 2 - Math.abs(qy));
+    }),
+  );
+}
+
+it('keeps every crop corner on photo pixels at any straighten angle, size and drag extreme', () => {
+  const handles: CropHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'move'];
+  for (const straighten of [-12.5, 10, 30]) {
+    for (const cropRatio of ['free', '1:1', '16:9'] as const) {
+      for (const handle of handles) {
+        for (const [dx, dy] of [
+          [-100000, 0],
+          [100000, 0],
+          [0, -100000],
+          [0, 100000],
+          [-100000, -100000],
+          [100000, 100000],
+        ]) {
+          const edits: PhotoEdits = {
+            ...DEFAULT_PHOTO_EDITS,
+            straighten,
+            cropRatio,
+            cropAspect: 1.6,
+            cropZoom: 2.5,
+          };
+          const after = photoCrop(2000, 1200, {
+            ...edits,
+            ...dragPhotoCrop(2000, 1200, edits, handle, dx, dy),
+          });
+          expect(cornerMargin(2000, 1200, edits, after) + 1).toBeGreaterThanOrEqual(0);
+        }
+      }
+    }
+  }
+});
+
+it('lets a straightened crop travel to the photo edge instead of a centred band', () => {
+  const edits: PhotoEdits = {
+    ...DEFAULT_PHOTO_EDITS,
+    straighten: 10,
+    cropAspect: 2,
+    cropZoom: 3,
+  };
+  const before = photoCrop(4000, 3000, edits);
+  const patch = dragPhotoCrop(4000, 3000, edits, 'move', 0, -100000);
+  const after = photoCrop(4000, 3000, { ...edits, ...patch });
+  expect(after.y).toBeLessThan(before.y);
+  // The old model kept movement inside the centred inscribed rectangle:
+  // fitHeight below is exactly that rectangle, whose top was (orientedHeight - fitHeight) / 2.
+  const radians = (edits.straighten * Math.PI) / 180;
+  const baseWidth = 4000,
+    baseHeight = 3000,
+    ratio = 2;
+  const fitHeight = Math.min(
+    baseHeight,
+    baseWidth / ratio,
+    baseHeight / (ratio * Math.abs(Math.sin(radians)) + Math.cos(radians)),
+    baseWidth / (ratio * Math.cos(radians) + Math.abs(Math.sin(radians))),
+  );
+  const orientedHeight = baseWidth * Math.abs(Math.sin(radians)) + baseHeight * Math.cos(radians);
+  expect(after.y).toBeLessThan((orientedHeight - fitHeight) / 2);
+  expect(cornerMargin(4000, 3000, edits, after)).toBeGreaterThanOrEqual(-1);
+  expect(cornerMargin(4000, 3000, edits, after)).toBeLessThan(2);
+});
+
+it('lets straightened resize handles reach the photo edge at their real position', () => {
+  for (const handle of ['e', 'se', 'n'] as CropHandle[]) {
+    const edits: PhotoEdits = {
+      ...DEFAULT_PHOTO_EDITS,
+      straighten: 10,
+      cropRatio: '1:1',
+      cropZoom: 3,
+    };
+    const before = photoCrop(4000, 3000, edits);
+    const after = photoCrop(4000, 3000, {
+      ...edits,
+      ...dragPhotoCrop(4000, 3000, edits, handle, 100000, -100000),
+    });
+    expect(after.width).toBeGreaterThan(before.width);
+    const margin = cornerMargin(4000, 3000, edits, after);
+    expect(margin).toBeGreaterThanOrEqual(-1);
+    expect(margin).toBeLessThan(2);
+  }
+});
+
+it('keeps centred straighten crops exactly where the previous model placed them', () => {
+  const edits: PhotoEdits = {
+    ...DEFAULT_PHOTO_EDITS,
+    straighten: 10,
+    cropRatio: 'original',
+    cropZoom: 1,
+  };
+  const region = photoCrop(4000, 3000, edits);
+  const radians = (edits.straighten * Math.PI) / 180;
+  const cos = Math.cos(radians),
+    sin = Math.sin(radians);
+  const orientedWidth = 4000 * cos + 3000 * sin,
+    orientedHeight = 4000 * sin + 3000 * cos;
+  const ratio = 4000 / 3000;
+  const fitHeight = Math.min(
+    3000,
+    4000 / ratio,
+    3000 / (ratio * sin + cos),
+    4000 / (ratio * cos + sin),
+  );
+  const fitWidth = fitHeight * ratio;
+  for (const [actual, expected] of [
+    [region.width, fitWidth],
+    [region.height, fitHeight],
+    [region.x, (orientedWidth - fitWidth) / 2],
+    [region.y, (orientedHeight - fitHeight) / 2],
+  ] as const)
+    expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1);
+});

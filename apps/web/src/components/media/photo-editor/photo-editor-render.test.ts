@@ -68,6 +68,31 @@ describe('saved photo geometry uses the exact result-preview rendering path', ()
       }
     },
   );
+  it('saves only photo pixels when a straightened crop sits against the photo edge', () => {
+    const source = fixture(2000, 1200);
+    for (const [cropX, cropY] of [
+      [0, 0],
+      [1, 1],
+      [0, 1],
+      [1, 0],
+      [0.5, 0.5],
+    ] as const) {
+      const edits: PhotoEdits = {
+        ...DEFAULT_PHOTO_EDITS,
+        straighten: 10,
+        cropAspect: 2,
+        cropZoom: 3,
+        cropX,
+        cropY,
+      };
+      const result = draw(edits, source);
+      const pixels = result.getContext('2d').getImageData(0, 0, result.width, result.height).data;
+      let blank = 0;
+      for (let index = 3; index < pixels.length; index += 4) if (pixels[index] === 0) blank++;
+      // Any blank (fully transparent) pixel would be an area the rotated photo never covers.
+      expect(blank).toBe(0);
+    }
+  });
   it('does not crop or rotate when only tonal adjustments are selected', () => {
     const result = draw({ ...DEFAULT_PHOTO_EDITS, exposure: 0.2, saturation: 30 });
     expect([result.width, result.height]).toEqual([200, 120]);

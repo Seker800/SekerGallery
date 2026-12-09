@@ -107,13 +107,9 @@ it('centers vignette and grain after arbitrary straighten and mirror', () => {
 
 describe('preview and export crop coordinates', () => {
   it('keeps original geometry unchanged', () => {
-    expect(photoCrop(4000, 3000, DEFAULT_PHOTO_EDITS)).toEqual({
+    expect(photoCrop(4000, 3000, DEFAULT_PHOTO_EDITS)).toMatchObject({
       orientedWidth: 4000,
       orientedHeight: 3000,
-      areaX: 0,
-      areaY: 0,
-      areaWidth: 4000,
-      areaHeight: 3000,
       x: 0,
       y: 0,
       width: 4000,
@@ -128,13 +124,9 @@ describe('preview and export crop coordinates', () => {
   it('uses oriented dimensions after rotation and clamps the crop inside the image', () => {
     expect(
       photoCrop(4000, 3000, { ...DEFAULT_PHOTO_EDITS, rotation: 90, cropRatio: '1:1', cropY: 2 }),
-    ).toEqual({
+    ).toMatchObject({
       orientedWidth: 3000,
       orientedHeight: 4000,
-      areaX: 0,
-      areaY: 0,
-      areaWidth: 3000,
-      areaHeight: 4000,
       x: 0,
       y: 1000,
       width: 3000,
@@ -149,8 +141,8 @@ describe('preview and export crop coordinates', () => {
       cropZoom: 1,
     };
     const region = photoCrop(4000, 3000, edits);
-    expect(region.areaX + region.areaWidth / 2).toBeCloseTo(region.orientedWidth / 2, 6);
-    expect(region.areaY + region.areaHeight / 2).toBeCloseTo(region.orientedHeight / 2, 6);
+    expect(region.x + region.width / 2).toBeCloseTo(region.orientedWidth / 2, 0);
+    expect(region.y + region.height / 2).toBeCloseTo(region.orientedHeight / 2, 0);
     for (const [x, y] of [
       [region.x, region.y],
       [region.x + region.width, region.y],
