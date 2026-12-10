@@ -1,3 +1,4 @@
+import { LIBRARY_ROUTE } from '@sekereagle/library-core';
 import { app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, session } from 'electron';
 import path from 'node:path';
 import { DEFAULT_DESKTOP_SERVER_URL, normalizeDesktopServerUrl } from './app-config';
@@ -13,6 +14,7 @@ import {
 import { connectionSettingsForServerUrl } from './connection-config';
 import { recoverConnection } from './connection-lifecycle';
 import { connectionPageUrl, normalizeDesktopLocale } from './desktop-locale';
+import { registerDesktopCapture } from './desktop-capture';
 import { DesktopContext } from './desktop-context';
 import { DesktopConnectionResolver } from './connection-resolver';
 import { DesktopConnectionService } from './connection-service';
@@ -147,23 +149,21 @@ if (hasSingleInstanceLock)
       fetchOriginal: (assetId, signal, libraryMode) =>
         ctx
           .currentBrowserSession()
-          .fetch(
-            `/api/${libraryMode === 'PHOTO' ? 'photos' : 'eagle'}/assets/${assetId}/original`,
-            {
-              credentials: 'include',
-              signal,
-              headers: {
-                accept: 'application/octet-stream',
-                'accept-encoding': 'identity',
-                'cache-control': 'no-store',
-              },
+          .fetch(`/api/${LIBRARY_ROUTE[libraryMode ?? 'MATERIAL']}/assets/${assetId}/original`, {
+            credentials: 'include',
+            signal,
+            headers: {
+              accept: 'application/octet-stream',
+              'accept-encoding': 'identity',
+              'cache-control': 'no-store',
             },
-          ),
+          }),
     });
     await originalDragExporter.cleanupExpired().catch(() => undefined);
     ctx.clearPreparedOriginalDrags = registerOriginalDragIpc(ctx, owner, originalDragExporter);
     registerOriginalFileExportIpc(ctx, owner, originalDragExporter);
     registerNetworkOnlineIpc(ctx, owner);
+    registerDesktopCapture(ctx, currentSession);
 
     ctx.mediaController = createMediaController(ctx, owner);
     protocol.handle('sekereagle-media', (request) =>

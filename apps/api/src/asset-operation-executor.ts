@@ -1,3 +1,4 @@
+import { LIBRARY_MODES } from '@sekereagle/library-core';
 import { registerTaskCommands } from './eagle/eagle-task-commands';
 import { EagleTaskCenterService } from './eagle/eagle-task-center.service';
 import { registerDuplicateCommands } from './eagle/eagle-duplicate-commands';
@@ -40,14 +41,12 @@ import { PrismaSekerEagleIngestionAdapter } from './eagle/adapters/prisma/seker-
 import { UploadFinalizationExecutor } from './upload-finalization-executor';
 import { assertCompiledWorkspaceExports } from './runtime-artifacts';
 
-const UPLOAD_MODES = ['MATERIAL', 'PHOTO'] as const;
-
 /** Same domain services, a separate process/pool, no HTTP module or authentication secrets. */
 export function createAssetOperationExecutors(
   prisma: PrismaService,
   storage: ObjectStorageService,
 ) {
-  return (['MATERIAL', 'PHOTO'] as const).map((mode) => {
+  return LIBRARY_MODES.map((mode) => {
     const commands = new LibraryCommandRegistry();
     const eagle = new EagleService(
       prisma,
@@ -105,7 +104,7 @@ export function createAssetOperationBackground(
   const inspection = new EagleUploadInspectionService(storage);
   const capabilities = new EagleMediaCapabilityService();
   const uploads = Object.fromEntries(
-    UPLOAD_MODES.map((mode) => [
+    LIBRARY_MODES.map((mode) => [
       mode,
       new EagleUploadService(
         prisma,
@@ -116,8 +115,8 @@ export function createAssetOperationBackground(
         mode === 'PHOTO' ? new PhotoRevisionObserver() : undefined,
       ),
     ]),
-  ) as Record<(typeof UPLOAD_MODES)[number], EagleUploadService>;
-  const recoveries = (['MATERIAL', 'PHOTO'] as const).map(
+  ) as Record<(typeof LIBRARY_MODES)[number], EagleUploadService>;
+  const recoveries = LIBRARY_MODES.map(
     (mode) => new EagleUploadRecoveryService(prisma, uploads[mode], imports, storage, mode),
   );
   const finalizations = new UploadFinalizationExecutor(prisma, uploads, imports);

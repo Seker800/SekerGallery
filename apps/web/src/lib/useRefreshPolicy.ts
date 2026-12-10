@@ -63,7 +63,7 @@ export function useRefreshOnWorkspaceChanges(
       ? JSON.stringify([
           value?.snapshot?.epoch,
           ...kinds.map((kind) => [
-            value?.snapshot?.scopes[libraryMode][kind],
+            value?.snapshot?.scopes[libraryMode]?.[kind],
             value?.commandChanges?.[libraryMode]?.[kind],
           ]),
           kinds.includes('TASKS') ? value?.snapshot?.health : null,

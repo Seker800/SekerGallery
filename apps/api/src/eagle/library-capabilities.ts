@@ -1,3 +1,4 @@
+import { LIBRARY_MODES } from '@sekereagle/library-core';
 import { LibraryCommandRegistry } from './eagle-library-command';
 import { EagleLibraryCommandSetup } from './eagle-library-command-setup';
 import type { Provider } from '@nestjs/common';
@@ -42,7 +43,7 @@ export interface LibraryCapability {
 export const EAGLE_LIBRARY_CAPABILITIES = [
   {
     id: 'assets',
-    modes: ['MATERIAL', 'PHOTO'],
+    modes: LIBRARY_MODES,
     providers: [
       EagleService,
       EaglePrivacyService,
@@ -73,7 +74,7 @@ export const EAGLE_LIBRARY_CAPABILITIES = [
   },
   {
     id: 'search',
-    modes: ['MATERIAL', 'PHOTO'],
+    modes: LIBRARY_MODES,
     providers: [EagleImageSearchService, EagleEmbeddingClient, EagleVectorService],
     tables: [
       'EagleEmbeddingSpace',
@@ -97,7 +98,7 @@ export const EAGLE_LIBRARY_CAPABILITIES = [
   },
   {
     id: 'media',
-    modes: ['MATERIAL', 'PHOTO'],
+    modes: LIBRARY_MODES,
     providers: [EagleMediaService, EagleMediaCapabilityService, LibraryShareRenderService],
     tables: [
       'EagleAssetRendition',
@@ -110,14 +111,14 @@ export const EAGLE_LIBRARY_CAPABILITIES = [
   },
   {
     id: 'uploads',
-    modes: ['MATERIAL', 'PHOTO'],
+    modes: LIBRARY_MODES,
     providers: [EagleUploadService, EagleUploadRecoveryService, EagleUploadInspectionService],
     tables: ['UploadSession', 'UploadFinalizationJob', 'EagleUploadSessionState'],
     dependsOn: ['assets', 'media'],
   },
   {
     id: 'ingestion',
-    modes: ['MATERIAL', 'PHOTO'],
+    modes: LIBRARY_MODES,
     providers: [
       EagleBrowserCaptureService,
       EagleImportsService,
@@ -141,21 +142,21 @@ export const EAGLE_LIBRARY_CAPABILITIES = [
   },
   {
     id: 'transfers',
-    modes: ['MATERIAL', 'PHOTO'],
+    modes: LIBRARY_MODES,
     providers: [EagleLibraryTransferService],
     tables: ['EagleLibraryTransfer'],
     dependsOn: ['assets', 'media'],
   },
   {
     id: 'duplicates',
-    modes: ['MATERIAL', 'PHOTO'],
+    modes: LIBRARY_MODES,
     providers: [EagleDuplicateService],
     tables: ['EagleDuplicateFingerprint', 'EagleDuplicateGroup', 'EagleDuplicateDismissal'],
     dependsOn: ['assets'],
   },
   {
     id: 'operations',
-    modes: ['MATERIAL', 'PHOTO'],
+    modes: LIBRARY_MODES,
     providers: [
       EagleAssetOperationService,
       LibraryCommandRegistry,
@@ -168,7 +169,7 @@ export const EAGLE_LIBRARY_CAPABILITIES = [
   },
   {
     id: 'processing',
-    modes: ['MATERIAL', 'PHOTO'],
+    modes: LIBRARY_MODES,
     providers: [EagleProcessingService, EagleTaskCenterService],
     tables: [
       'EagleAssetProcessingJob',

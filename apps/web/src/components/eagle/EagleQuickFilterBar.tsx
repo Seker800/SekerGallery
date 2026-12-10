@@ -121,7 +121,7 @@ function ScopedQuickFilterBar({
   onChange,
 }: EagleQuickFilterBarProps) {
   const { libraryMode } = useLibraryWorkspace();
-  const availableFields = getEagleFilterFields(libraryMode)
+  const availableFields = getEagleFilterFields(libraryMode === 'PHOTO' ? 'PHOTO' : 'MATERIAL')
     .filter(({ smartFolderOnly }) => !smartFolderOnly)
     .map(({ field }) => field as EagleQuickFilterField);
   const rootRef = useRef<HTMLDivElement>(null);

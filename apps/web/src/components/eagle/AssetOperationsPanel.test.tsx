@@ -64,20 +64,20 @@ function show(
   );
   return client;
 }
-it('does not repeatedly poll both modes every 1.5 seconds during unchanged background work', async () => {
-  mocks.list.mockResolvedValue([job()]);
+it('does not repeatedly poll all libraries every 1.5 seconds during unchanged background work', async () => {
+  mocks.list.mockImplementation(async (mode) => (mode === 'PHOTO' ? [job()] : []));
   vi.useFakeTimers();
   focusManager.setFocused(true);
   let client: QueryClient | undefined;
   try {
     client = show('ALL', false, true);
     await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(mocks.list).toHaveBeenCalledTimes(2);
+    expect(mocks.list).toHaveBeenCalledTimes(4);
     for (const elapsed of [1000, 1000, 1000, 900])
       await act(() => vi.advanceTimersByTimeAsync(elapsed));
-    expect(mocks.list).toHaveBeenCalledTimes(2);
-    await act(() => vi.advanceTimersByTimeAsync(1100));
     expect(mocks.list).toHaveBeenCalledTimes(4);
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    expect(mocks.list).toHaveBeenCalledTimes(5);
   } finally {
     client?.clear();
     focusManager.setFocused(undefined);

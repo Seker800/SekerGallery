@@ -1,3 +1,4 @@
+import { isLibraryMode } from '@sekereagle/library-core';
 import type { AssetOperationSummary } from '@sekereagle/library-core';
 import type { QueryClient } from '@tanstack/react-query';
 import type { LibraryMode } from './library-api-scope';
@@ -11,7 +12,7 @@ export function isAcceptedOperation(value: unknown): value is AssetOperationSumm
   return (
     typeof row.id === 'string' &&
     typeof row.kind === 'string' &&
-    (row.libraryMode === 'PHOTO' || row.libraryMode === 'MATERIAL') &&
+    isLibraryMode(row.libraryMode) &&
     typeof row.total === 'number' &&
     typeof row.completed === 'number' &&
     typeof row.queued === 'number' &&

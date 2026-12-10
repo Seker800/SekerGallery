@@ -1,4 +1,9 @@
-import { assetOperationProtocol, type AssetOperationKind } from '@sekereagle/library-core';
+import { librarySendLabel } from '../../lib/library-labels';
+import {
+  assetOperationProtocol,
+  defaultLibraryTransferTarget,
+  type AssetOperationKind,
+} from '@sekereagle/library-core';
 import { t } from '../../i18n';
 import type { LibraryMode } from '../../lib/library-api-scope';
 
@@ -11,13 +16,14 @@ type Presentation = {
 const titles = {
   METADATA_COMMAND: () => t('更新信息'),
   BACKGROUND_COMMAND: () => t('后台任务'),
-  SEND: (mode: LibraryMode) => (mode === 'PHOTO' ? t('发送到素材') : t('发送到照片')),
+  SEND: (mode: LibraryMode, targetMode?: LibraryMode) =>
+    librarySendLabel(targetMode ?? defaultLibraryTransferTarget(mode)),
   TRASH: () => t('移入回收站'),
   RESTORE: () => t('恢复'),
   EMPTY_TRASH: () => t('清空回收站'),
   DUPLICATE_SCAN: () => t('检查重复图片'),
   DUPLICATE_CLEANUP: () => t('清理重复项'),
-} satisfies Record<AssetOperationKind, (mode: LibraryMode) => string>;
+} satisfies Record<AssetOperationKind, (mode: LibraryMode, targetMode?: LibraryMode) => string>;
 
 const commandTitles = new Map<string, () => string>([
   ['DUPLICATE_IGNORE', () => t('检查重复图片')],
@@ -56,6 +62,7 @@ export function operationKindPresentation(
   kind: string,
   mode: LibraryMode,
   commandType?: string,
+  targetMode?: LibraryMode,
 ): Presentation {
   const protocol = assetOperationProtocol(kind);
   if (!protocol)
@@ -69,7 +76,7 @@ export function operationKindPresentation(
     title:
       ((kind === 'METADATA_COMMAND' || kind === 'BACKGROUND_COMMAND') && commandType
         ? commandTitles.get(commandType)?.()
-        : undefined) ?? titles[kind as AssetOperationKind](mode),
+        : undefined) ?? titles[kind as AssetOperationKind](mode, targetMode),
     executable: true,
     optimisticMembership:
       protocol.membership === 'TRASH'

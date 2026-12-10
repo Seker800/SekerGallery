@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@sekereagle/library-core';
 import {
   eagleAssetListFilters,
   eagleQuerySection,
@@ -8,7 +9,7 @@ import {
 
 export function createEagleQueryKeys(
   ownerId: string | null,
-  libraryMode: 'MATERIAL' | 'PHOTO' = 'MATERIAL',
+  libraryMode: LibraryMode = 'MATERIAL',
 ) {
   const root = ['eagle', ownerId, libraryMode] as const;
   return {

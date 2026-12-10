@@ -1,3 +1,4 @@
+import { LIBRARY_ROUTE } from '@sekereagle/library-core';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
@@ -332,7 +333,7 @@ export class LibraryShareRenderService {
   }
 
   private contentUrl(assetId: string, renditionId: string): string {
-    const prefix = this.libraryMode === 'PHOTO' ? 'photos' : 'eagle';
+    const prefix = LIBRARY_ROUTE[this.libraryMode];
     return `/api/${prefix}/assets/${assetId}/renditions/${renditionId}/content`;
   }
 

@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@prisma/client';
 import type { ResidentSemanticGraph } from './reader-semantic';
 import {
   compileMemorySearchPredicate,
@@ -109,10 +110,7 @@ export class LibraryMemoryIndex {
   private predicate(where: AssetSearchWhere, context?: MemorySearchContext) {
     return compileMemorySearchPredicate(
       {
-        AND: [
-          { ownerId: this.ownerId, libraryMode: this.libraryMode as 'PHOTO' | 'MATERIAL' },
-          where,
-        ],
+        AND: [{ ownerId: this.ownerId, libraryMode: this.libraryMode as LibraryMode }, where],
       },
       context,
     );

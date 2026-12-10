@@ -1,3 +1,5 @@
+import { LIBRARY_MODES } from '@sekereagle/library-core';
+import { libraryLabel } from '../../lib/library-labels';
 import { createEagleQueryKeys } from './eagle-query-keys';
 import { observeAcceptedOperation } from '../../lib/accepted-operation';
 import { useProgressQueryInterval } from '../../lib/useRefreshPolicy';
@@ -56,10 +58,10 @@ export function EagleTaskCenter({
   const key = ['task-center', ownerId];
   const [showHistory, setShowHistory] = useState(false);
   const [scope, setScope] = useState<'ALL' | LibraryMode>('ALL');
-  const modes: LibraryMode[] = scope === 'ALL' ? ['MATERIAL', 'PHOTO'] : [scope];
-  const otherMode = libraryMode === 'PHOTO' ? 'MATERIAL' : 'PHOTO';
-  const otherApi = useMemo(() => createEagleTaskCenterApi(otherMode), [otherMode]);
-  const apiFor = (mode: LibraryMode) => (mode === libraryMode ? api : otherApi);
+  const modes = scope === 'ALL' ? LIBRARY_MODES : [scope];
+  const apis = useMemo(() => LIBRARY_MODES.map(createEagleTaskCenterApi), []);
+  const apiFor = (mode: LibraryMode) =>
+    mode === libraryMode ? api : apis[LIBRARY_MODES.indexOf(mode)];
   const hasWork = (value: TaskCenterOverview) =>
     value.groups.some((group) => group.running > 0 || group.presentation?.status === 'QUEUED');
   const progress = (value: TaskCenterOverview) =>
@@ -74,6 +76,8 @@ export function EagleTaskCenter({
   const intervals = {
     MATERIAL: useProgressQueryInterval(hasWork, progress, nextTaskWake),
     PHOTO: useProgressQueryInterval(hasWork, progress, nextTaskWake),
+    WORKS: useProgressQueryInterval(hasWork, progress, nextTaskWake),
+    TEMPORARY: useProgressQueryInterval(hasWork, progress, nextTaskWake),
   };
   const queries = useQueries({
     queries: modes.map((mode) => ({
@@ -247,8 +251,11 @@ export function EagleTaskCenter({
             onChange={(event) => setScope(event.target.value as 'ALL' | LibraryMode)}
           >
             <option value="ALL">{t('全部图库')}</option>
-            <option value="MATERIAL">{t('素材')}</option>
-            <option value="PHOTO">{t('照片')}</option>
+            {LIBRARY_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {libraryLabel(mode)}
+              </option>
+            ))}
           </select>
         </label>
         <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching}>
@@ -518,7 +525,7 @@ function TaskCard({
       <header>
         <div className={styles.identity}>
           <h3>{title}</h3>
-          <span className={styles.badge}>{mode === 'PHOTO' ? t('照片') : t('素材')}</span>
+          <span className={styles.badge}>{libraryLabel(mode)}</span>
         </div>
         {group.id === 'APPROVALS' && group.approval > 0 ? (
           <strong className={styles.state}>

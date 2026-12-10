@@ -20,6 +20,10 @@
 | 远程媒体节点    | `apps/worker/src/compute-*`、人脸推理包                | 当前无远程节点（Mac/Windows 已退出；历史）                                  | 按计算协调器策略领取；能力与版本由节点登记                                                                                                                                                                                                 | 有界媒体计算、人脸推理                                                                  | 不直接写业务终态；结果仍走发布协议                                 |
 | gateway / web   | `deploy/mac/docker-compose.yml`、`apps/web`            | Compose `gateway`、`web`                                                    | 2080 `compose.routeA.yml` + `compose.media-capabilities.yml`                                                                                                                                                                                                                       | TLS 同源入口、静态网页                                                                  | 不承载业务规则                                                     |
 
+素材、照片、作品、临时由同一个 API 进程服务，operations 按共享图库登记装配操作执行、上传终结和恢复。媒体 worker 继续使用同一任务队列。
+
+桌面截录屏由 Electron 主进程登记快捷键，在独立权限的本地窗口选区及标注。完成文件写入桌面账户的本机上传队列，经临时图库既有分片上传和 operations 终结流程发布。
+
 ## 四条最容易混的边界
 
 1. **Mac 业务执行器已退出**。现网只有 2080 `nas-media` 一个媒体 worker，批量操作由 `operations` 承担；Mac launchd 的 `.runtime/business-worker/releases/...` 仅是历史路径。

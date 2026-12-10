@@ -77,12 +77,28 @@ export function checkRuntimeBoundaries(sources, parsedTrees = new Map()) {
         }
         const values = fields(entry, tree),
           id = values.get('id')?.text;
-        const modes = strings(values.get('modes'));
+        const modeField = values.get('modes');
+        const shared =
+          modeField &&
+          ts.isIdentifier(modeField) &&
+          modeField.text === 'LIBRARY_MODES' &&
+          tree.statements.some(
+            (statement) =>
+              ts.isImportDeclaration(statement) &&
+              statement.moduleSpecifier.text === '@sekereagle/library-core' &&
+              ts.isNamedImports(statement.importClause?.namedBindings ?? {}) &&
+              statement.importClause.namedBindings.elements.some(
+                (entry) => !entry.propertyName && entry.name.text === 'LIBRARY_MODES',
+              ),
+          );
+        const modes = strings(modeField);
         if (
           !id ||
           capabilities.has(id) ||
-          !modes.length ||
-          modes.some((mode) => !['MATERIAL', 'PHOTO'].includes(mode))
+          (!shared &&
+            (!modes.length ||
+              new Set(modes).size !== modes.length ||
+              modes.some((mode) => !['MATERIAL', 'PHOTO', 'WORKS', 'TEMPORARY'].includes(mode))))
         )
           report(
             registry,

@@ -1,3 +1,4 @@
+import { LIBRARY_MODES, type LibraryMode } from '@sekereagle/library-core';
 import { t } from '../i18n';
 import { hashKey, type QueryClient, type Query } from '@tanstack/react-query';
 import {
@@ -22,15 +23,13 @@ export type WorkspaceRefreshObservation = {
   snapshot?: WorkspaceChanges;
   error?: string;
   /** Local invalidation only; never substitutes for database change watermarks. */
-  commandChanges?: Partial<
-    Record<'MATERIAL' | 'PHOTO', Partial<Record<WorkspaceChangeKind, number>>>
-  >;
+  commandChanges?: Partial<Record<LibraryMode, Partial<Record<WorkspaceChangeKind, number>>>>;
 };
 /** Wake existing local-state observers from a durable terminal receipt, with no network probe. */
 export function publishWorkspaceCommandCompletion(
   client: QueryClient,
   ownerId: string,
-  mode: 'MATERIAL' | 'PHOTO',
+  mode: LibraryMode,
   commandType: string,
 ) {
   const recommendations =
@@ -230,13 +229,13 @@ export function acquireWorkspaceRefresh(
         error: undefined,
       }));
       finishInitial();
-      for (const mode of ['MATERIAL', 'PHOTO'] as const) {
+      for (const mode of LIBRARY_MODES) {
         const kinds = new Set(
           WORKSPACE_CHANGE_KINDS.filter(
             (kind) =>
               !previous ||
               previous.epoch !== next.epoch ||
-              previous.scopes[mode][kind] !== next.scopes[mode][kind],
+              previous.scopes[mode]?.[kind] !== next.scopes[mode]?.[kind],
           ),
         );
         if (previous && JSON.stringify(previous.health) !== JSON.stringify(next.health))

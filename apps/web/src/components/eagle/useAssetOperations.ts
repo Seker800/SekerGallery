@@ -1,3 +1,4 @@
+import { LIBRARY_MODES, type LibraryMode } from '@sekereagle/library-core';
 import { usePageVisible } from '../../lib/useRefreshPolicy';
 import { createEagleQueryKeys } from './eagle-query-keys';
 import { getEagleWorkspaceCache } from './eagle-workspace-cache';
@@ -15,15 +16,20 @@ export function useEnqueueAssetOperation() {
   const client = useQueryClient();
   const api = useMemo(() => createAssetOperationsApi(libraryMode), [libraryMode]);
   const pendingIds = useRef(new Map<string, string>());
-  return async (kind: AssetOperationKind, assetIds: string[] = []) => {
-    const key = JSON.stringify([ownerId, libraryMode, kind, [...assetIds].sort()]);
+  return async (kind: AssetOperationKind, assetIds: string[] = [], targetMode?: LibraryMode) => {
+    const key = JSON.stringify([ownerId, libraryMode, kind, targetMode, [...assetIds].sort()]);
     const operationId = pendingIds.current.get(key) ?? crypto.randomUUID();
     pendingIds.current.set(key, operationId);
     const cache = getEagleWorkspaceCache(client, ownerId, libraryMode);
     const changes = cache.operations;
     cache.beginOperation(operationId, kind, assetIds);
     try {
-      const operation = await api.enqueue({ operationId, kind, assetIds });
+      const operation = await api.enqueue({
+        operationId,
+        kind,
+        assetIds,
+        ...(targetMode ? { targetMode } : {}),
+      });
       pendingIds.current.delete(key);
       changes.observe(operation);
       void client.invalidateQueries({
@@ -52,22 +58,16 @@ export function useAssetOperationList(includePrivate: boolean, enabled = true, o
   const visibleWindow = usePageVisible();
   const { ownerId, libraryMode } = useLibraryWorkspace();
   const schedules = useMemo(
-    () => ({ MATERIAL: createOperationPollSchedule(), PHOTO: createOperationPollSchedule() }),
+    () => LIBRARY_MODES.map(() => createOperationPollSchedule()),
     [ownerId, includePrivate, libraryMode],
   );
-  const apis = useMemo(
-    () => ({
-      MATERIAL: createAssetOperationsApi('MATERIAL'),
-      PHOTO: createAssetOperationsApi('PHOTO'),
-    }),
-    [],
-  );
+  const apis = useMemo(() => LIBRARY_MODES.map(createAssetOperationsApi), []);
   return useQueries({
-    queries: (['MATERIAL', 'PHOTO'] as const).map((mode) => {
+    queries: LIBRARY_MODES.map((mode, index) => {
       const visible = includePrivate && mode === libraryMode;
       return {
         queryKey: createEagleQueryKeys(ownerId, mode).operationList(visible),
-        queryFn: ({ signal }: { signal: AbortSignal }) => apis[mode].list(visible, signal),
+        queryFn: ({ signal }: { signal: AbortSignal }) => apis[index].list(visible, signal),
         enabled: enabled && visibleWindow,
         refetchOnWindowFocus: false,
         staleTime: 1000,
@@ -80,7 +80,7 @@ export function useAssetOperationList(includePrivate: boolean, enabled = true, o
           (query.state.error instanceof ApiError &&
             (query.state.error.status === 401 || query.state.error.status === 403))
             ? false
-            : schedules[mode](
+            : schedules[index](
                 query.state.data,
                 getEagleWorkspaceCache(client, ownerId, mode).operations.hasPending(),
                 query.state.error ? query.state.errorUpdateCount : 0,
@@ -90,20 +90,20 @@ export function useAssetOperationList(includePrivate: boolean, enabled = true, o
     }),
   });
 }
-/** Observe durable outcomes in both modes even while a modal is closed. */
+/** Observe durable outcomes across libraries even while a modal is closed. */
 export function useAssetOperationProgress(includePrivate: boolean, enabled: boolean) {
   const { ownerId } = useLibraryWorkspace();
   const client = useQueryClient();
   const queries = useAssetOperationList(includePrivate, enabled, true);
-  const material = queries[0].data,
-    photo = queries[1].data;
-  const materialUpdatedAt = queries[0].dataUpdatedAt,
-    photoUpdatedAt = queries[1].dataUpdatedAt;
-  const previous = useRef<Array<AssetOperationSummary[] | undefined>>([]);
+  const previous = useRef(
+    new Map<LibraryMode, { rows?: AssetOperationSummary[]; updatedAt: number }>(),
+  );
   useEffect(() => {
-    const snapshots = [material, photo];
-    snapshots.forEach((rows, index) => {
-      const mode = index === 0 ? 'MATERIAL' : 'PHOTO';
+    queries.forEach(({ data: rows, dataUpdatedAt: updatedAt }, index) => {
+      const mode = LIBRARY_MODES[index];
+      const snapshot = previous.current.get(mode);
+      if (snapshot?.rows === rows && snapshot?.updatedAt === updatedAt) return;
+      previous.current.set(mode, { rows, updatedAt });
       const changes = getEagleWorkspaceCache(client, ownerId, mode).operations;
       for (const tracked of changes.entries) {
         if (tracked.pending && !rows?.some((row) => row.id === tracked.id))
@@ -128,18 +128,17 @@ export function useAssetOperationProgress(includePrivate: boolean, enabled: bool
             getEagleWorkspaceCache(client, ownerId, mode).beginOperation(row.id, 'RESTORE', []);
         }
         const tracked = changes.entries.find((entry) => entry.id === row.id);
-        const old = previous.current[index]?.find((candidate) => candidate.id === row.id);
+        const old = snapshot?.rows?.find((candidate) => candidate.id === row.id);
         if (tracked) changes.observe(row);
         if (
           !row.running &&
           !row.queued &&
           (tracked?.pending ||
-            (previous.current[index] !== undefined && JSON.stringify(old) !== JSON.stringify(row)))
+            (snapshot?.rows !== undefined && JSON.stringify(old) !== JSON.stringify(row)))
         ) {
           void getAssetOperationRefresher(client, ownerId).reconcile(mode, row);
         }
       }
     });
-    previous.current = snapshots;
-  }, [client, ownerId, material, photo, materialUpdatedAt, photoUpdatedAt]);
+  }, [client, ownerId, queries]);
 }

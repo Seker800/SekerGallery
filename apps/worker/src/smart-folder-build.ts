@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@sekereagle/library-core';
 import { randomUUID } from 'node:crypto';
 import { retryDelayMs } from '@sekereagle/library-core';
 import { EAGLE_EMBEDDING_DIMENSIONS } from '@sekereagle/vector-core';
@@ -42,7 +43,7 @@ export function smartFolderRetry(attempts: number, now = new Date()) {
 /** Space changes enqueue new snapshots; an active old-space snapshot remains readable. */
 export async function reconcileSmartFolderSpaces(client: PrismaClient, spaceId: string) {
   const folders = await client.$queryRaw<
-    Array<{ id: string; ownerId: string; libraryMode: 'PHOTO' | 'MATERIAL' }>
+    Array<{ id: string; ownerId: string; libraryMode: LibraryMode }>
   >(Prisma.sql`
     SELECT f.id, f."ownerId", f."libraryMode" FROM "EagleSmartFolder" f
     CROSS JOIN LATERAL (SELECT COALESCE(f."queryJson"->'semantic',

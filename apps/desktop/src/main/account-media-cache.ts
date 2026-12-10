@@ -1,3 +1,4 @@
+import { LIBRARY_MODES } from '@sekereagle/library-core';
 import { buildNamespaceId } from '../shared/media-identity';
 import type { AuthenticatedIdentity } from './authenticated-owner';
 import { emptyCacheRequestStats, type CacheRequestStats } from './media-cache-controller';
@@ -20,7 +21,7 @@ interface AccountCacheBackend {
 }
 
 export function accountCacheNamespaces(identity: AuthenticatedIdentity): string[] {
-  return (['MATERIAL', 'PHOTO'] as const).map((mode) =>
+  return LIBRARY_MODES.map((mode) =>
     buildNamespaceId(identity.ownerId, identity.deploymentId, mode),
   );
 }

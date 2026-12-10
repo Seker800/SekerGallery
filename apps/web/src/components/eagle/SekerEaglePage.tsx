@@ -1,3 +1,4 @@
+import { librarySendLabel } from '../../lib/library-labels';
 import { EagleTrashConfirmation } from './EagleTrashConfirmation';
 import { EagleConfirmationDialog } from './EagleConfirmationDialog';
 import { mediaProcessingFailure } from '../../lib/media-processing-error';
@@ -11,7 +12,7 @@ import { refreshEagleAssetRelations } from './eagle-write-refresh';
 import { EagleUploadQueuePanel } from './EagleUploadQueuePanel';
 import { AsyncViewBoundary } from '../AsyncViewBoundary';
 import { useAssetOperationProgress } from './useAssetOperations';
-import { EagleFavoriteButton } from './EagleFavoriteButton';
+import { EagleFavoriteButton, isLibraryFavorite } from './EagleFavoriteButton';
 import { IconChartBar } from '@tabler/icons-react';
 import { EagleSmartFolderStatus } from './EagleSmartFolderStatus';
 import { useEaglePrependAnchor } from './useEaglePrependAnchor';
@@ -41,7 +42,7 @@ import {
   formatPhotoTimelineMonth,
   getPhotoTimelineMonth,
 } from '../photos/photo-timeline-sections';
-import { currentTimeZone } from '@sekereagle/library-core';
+import { LIBRARY_MODES, currentTimeZone } from '@sekereagle/library-core';
 import { EagleSendAssetsMenuItem } from './EagleSendAssetsMenuItem';
 import type { EaglePhotoStack } from '../../lib/eagle-api';
 import { collapsePhotoStacks } from '../photos/photo-stacks';
@@ -2707,6 +2708,7 @@ export function SekerEaglePage({
                           <EagleAssetCard
                             key={asset.id}
                             asset={asset}
+                            favorite={libraryMode === 'PHOTO' && isLibraryFavorite(asset)}
                             stack={photoStacksByCover.get(asset.id)}
                             selected={selectedAssetSet.has(asset.id)}
                             disabled={filterInputsPending || assetsQuery.isPlaceholderData}
@@ -3154,18 +3156,18 @@ export function SekerEaglePage({
           {libraryView !== 'TRASH' && selectedTransferAssets.length === selectedAssetIds.length && (
             <EagleFavoriteButton assets={selectedTransferAssets} role="menuitem" />
           )}
-          {libraryView !== 'TRASH' && (
-            <EagleSendAssetsMenuItem
-              key={selectedAssetMenuKey}
-              assetIds={selectedAssetIds}
-              label={libraryMode === 'PHOTO' ? t('发送到素材') : t('发送到照片')}
-              disabled={Boolean(sendBlockReason)}
-              reason={sendBlockReason}
-              onQueued={() => {
-                clearAssetSelection();
-              }}
-            />
-          )}
+          {libraryView !== 'TRASH' &&
+            LIBRARY_MODES.filter((mode) => mode !== libraryMode).map((mode, index) => (
+              <EagleSendAssetsMenuItem
+                key={`${selectedAssetMenuKey}:${mode}`}
+                assetIds={selectedAssetIds}
+                label={librarySendLabel(mode)}
+                targetMode={mode}
+                disabled={Boolean(sendBlockReason)}
+                reason={index === 0 ? sendBlockReason : undefined}
+                onQueued={() => clearAssetSelection()}
+              />
+            ))}
           {contextMenuAsset && libraryView !== 'TRASH' && (
             <EagleEditPhotoButton
               asset={contextMenuAsset}

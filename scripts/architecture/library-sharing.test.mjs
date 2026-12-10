@@ -480,7 +480,7 @@ test('maintenance and upload recovery cannot restart themselves through API life
     );
   }
 });
-test('operations host must explicitly assemble recovery in both modes and maintenance before starting', () => {
+test('operations host must explicitly assemble recovery in all libraries and maintenance before starting', () => {
   const file = 'apps/api/src/asset-operation-executor.ts';
   for (const mutate of [
     (source) => source.replace('new EagleMaintenanceService(prisma, imports)', 'undefined'),
@@ -489,7 +489,7 @@ test('operations host must explicitly assemble recovery in both modes and mainte
     (source) => source.replace('    background.start();', ''),
     (source) =>
       source.replace(
-        "  const recoveries = (['MATERIAL', 'PHOTO'] as const)",
+        '  const recoveries = LIBRARY_MODES',
         "  const recoveries = (['MATERIAL'] as const)",
       ),
   ])
@@ -508,4 +508,15 @@ test('database batching rejects the imported legacy target and its local alias',
         `\nimport { OPERATION_DB_BATCH_SIZE as LEGACY_DB_TARGET } from './eagle-operation-settings';\nfunction legacy(rows: unknown[]) { ${code} }`,
       'database-batch-budget',
     );
+});
+
+test('additional library assembly is a required shared entry', () => {
+  const file = 'apps/api/src/eagle/additional-libraries.module.ts';
+  const sources = readLibrarySources(process.cwd());
+  assert.equal(sources.delete(file), true);
+  assert.ok(
+    checkLibrarySharing(sources).some(
+      (error) => error.file === file && error.rule === 'required-source',
+    ),
+  );
 });

@@ -1,3 +1,4 @@
+import { WorksLibraryModule, TemporaryLibraryModule } from './eagle/additional-libraries.module';
 import { WorkspaceChangesController } from './workspace-changes.controller';
 import { WorkspaceChangesService } from './workspace-changes.service';
 import { BackupController } from './backup/backup.controller';
@@ -21,6 +22,8 @@ import { StorageModule } from './storage/storage.module';
     AuthModule,
     EagleModule,
     PhotoLibraryModule,
+    WorksLibraryModule,
+    TemporaryLibraryModule,
     HealthModule,
   ],
   controllers: [BackupController, WorkspaceChangesController, CspReportController],

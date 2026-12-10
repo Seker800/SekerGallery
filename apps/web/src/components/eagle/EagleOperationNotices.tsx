@@ -57,10 +57,22 @@ export function EagleOperationNotices({ onShowProgress }: { onShowProgress?: () 
           }
         >
           <strong>
-            {operationKindPresentation(row.kind, libraryMode, row.summary?.commandType).title}
+            {
+              operationKindPresentation(
+                row.kind,
+                libraryMode,
+                row.summary?.commandType,
+                row.summary?.targetMode,
+              ).title
+            }
           </strong>
           <span>
-            {!operationKindPresentation(row.kind, libraryMode, row.summary?.commandType).executable
+            {!operationKindPresentation(
+              row.kind,
+              libraryMode,
+              row.summary?.commandType,
+              row.summary?.targetMode,
+            ).executable
               ? t('不支持的操作类型，无法执行。')
               : row.uncertain
                 ? t('正在确认操作是否受理，请勿重复提交。')
@@ -93,8 +105,12 @@ export function EagleOperationNotices({ onShowProgress }: { onShowProgress?: () 
               ({item.count})
             </span>
           ))}
-          {operationKindPresentation(row.kind, libraryMode, row.summary?.commandType)
-            .compensation === 'RESTORE' &&
+          {operationKindPresentation(
+            row.kind,
+            libraryMode,
+            row.summary?.commandType,
+            row.summary?.targetMode,
+          ).compensation === 'RESTORE' &&
             !row.undoId && (
               <button
                 type="button"
@@ -114,7 +130,12 @@ export function EagleOperationNotices({ onShowProgress }: { onShowProgress?: () 
               </button>
             )}
           {row.undoId && <span>{t('已申请撤销，可查看恢复进度。')}</span>}
-          {operationKindPresentation(row.kind, libraryMode, row.summary?.commandType).executable &&
+          {operationKindPresentation(
+            row.kind,
+            libraryMode,
+            row.summary?.commandType,
+            row.summary?.targetMode,
+          ).executable &&
             (row.failedIds.length > 0 || (row.summary?.failed ?? 0) > 0) && (
               <button
                 type="button"
@@ -138,8 +159,12 @@ export function EagleOperationNotices({ onShowProgress }: { onShowProgress?: () 
               </button>
             )}
           {row.uncertain &&
-            operationKindPresentation(row.kind, libraryMode, row.summary?.commandType)
-              .executable && (
+            operationKindPresentation(
+              row.kind,
+              libraryMode,
+              row.summary?.commandType,
+              row.summary?.targetMode,
+            ).executable && (
               <button
                 type="button"
                 onClick={() =>

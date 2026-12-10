@@ -38,6 +38,7 @@ function mount() {
       <EagleSendAssetsMenuItem
         assetIds={['one', 'two']}
         label="发送到照片"
+        targetMode="PHOTO"
         disabled={false}
         onQueued={accepted}
       />
@@ -53,6 +54,7 @@ it('releases the menu while the accepted transfer is still running', async () =>
   expect(enqueue).toHaveBeenCalledWith({
     assetIds: ['one', 'two'],
     kind: 'SEND',
+    targetMode: 'PHOTO',
     operationId: expect.any(String),
   });
   expect(legacySend).not.toHaveBeenCalled();

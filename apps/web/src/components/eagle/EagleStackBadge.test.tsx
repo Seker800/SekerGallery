@@ -10,3 +10,14 @@ it('shows a persistent, accessible stack count only when multiple photos are vis
   view.rerender(<EagleStackBadge count={0} />);
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
 });
+
+it('keeps the stack count beside the favorite heart and shows the heart on a single photo', () => {
+  const view = render(<EagleStackBadge count={3} favorite />);
+  expect(screen.getByRole('img', { name: '照片组，共 3 张' })).toBeVisible();
+  expect(screen.getByRole('img', { name: '已收藏' })).toBeVisible();
+  view.rerender(<EagleStackBadge count={1} favorite />);
+  expect(screen.getByRole('img', { name: '已收藏' })).toBeVisible();
+  expect(screen.queryByRole('img', { name: /照片组/ })).toBeNull();
+  view.rerender(<EagleStackBadge count={3} />);
+  expect(screen.queryByRole('img', { name: '已收藏' })).toBeNull();
+});

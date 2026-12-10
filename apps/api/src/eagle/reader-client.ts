@@ -1,3 +1,5 @@
+import { isLibraryMode } from '@sekereagle/library-core';
+import type { LibraryMode } from '@prisma/client';
 import { performance } from 'node:perf_hooks';
 import {
   LIBRARY_READ_ACTIONS,
@@ -33,7 +35,7 @@ function scopeOf(where: AssetSearchWhere) {
   if (owners.size !== 1 || modes.size !== 1) return null;
   const ownerId = [...owners][0]!,
     libraryMode = [...modes][0]!;
-  return ['PHOTO', 'MATERIAL'].includes(libraryMode) ? { ownerId, libraryMode } : null;
+  return isLibraryMode(libraryMode) ? { ownerId, libraryMode } : null;
 }
 
 type ReadResult = {
@@ -210,7 +212,7 @@ export async function readMemoryCount(where: AssetSearchWhere): Promise<number |
 }
 
 export async function readMemorySmartFolderPage(
-  scope: { ownerId: string; libraryMode: 'PHOTO' | 'MATERIAL' },
+  scope: { ownerId: string; libraryMode: LibraryMode },
   options: ResidentSmartFolderOptions,
 ) {
   const { where, ...semantic } = options;
@@ -230,7 +232,7 @@ export async function readMemorySmartFolderPage(
 }
 
 export async function readMemoryColorPage(
-  scope: { ownerId: string; libraryMode: 'PHOTO' | 'MATERIAL' },
+  scope: { ownerId: string; libraryMode: LibraryMode },
   options: MemoryColorPageOptions,
 ) {
   const { where, ...colorPage } = options;

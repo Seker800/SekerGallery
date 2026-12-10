@@ -1,6 +1,6 @@
 {
   "name": "@sekereagle/desktop",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "SekerGallery online-first desktop media library with a secure local cache.",
   "author": "SekerGallery contributors",
   "license": "Apache-2.0",
@@ -8,15 +8,19 @@
   "type": "module",
   "main": "dist/main.cjs",
   "scripts": {
+    "prebuild": "npm --prefix ../.. run build --workspace @sekereagle/library-core",
     "build": "node scripts/build.mjs",
-    "typecheck": "node ../../node_modules/typescript-native/bin/tsc -p tsconfig.json --noEmit --moduleResolution bundler --module preserve",
+    "typecheck": "node ../../node_modules/typescript-native/bin/tsc -p tsconfig.json --noEmit --moduleResolution bundler --module preserve && node ../../node_modules/typescript-native/bin/tsc -p src/capture/tsconfig.json --noEmit",
+    "pretest": "npm --prefix ../.. run build --workspace @sekereagle/library-core",
     "test": "vitest run",
+    "pretest:coverage": "npm --prefix ../.. run build --workspace @sekereagle/library-core",
     "test:coverage": "vitest run --coverage",
     "start": "npm run build && electron .",
     "package:mac": "npm run build && electron-builder --mac --arm64 --x64",
     "package:win": "npm run build && electron-builder --win portable --x64"
   },
   "devDependencies": {
+    "@sekereagle/library-core": "0.1.0",
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^5.0.5",
     "electron": "43.8.1",
@@ -43,6 +47,10 @@
       "category": "public.app-category.graphics-design",
       "minimumSystemVersion": "13.0",
       "hardenedRuntime": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "SekerGallery records your microphone when you turn it on for a screen recording.",
+        "NSAudioCaptureUsageDescription": "SekerGallery includes system audio when you turn it on for a screen recording."
+      },
       "target": [
         {
           "target": "dmg",

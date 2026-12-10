@@ -10,7 +10,12 @@ export function createAssetOperationsApi(mode: LibraryMode) {
   return {
     list: (includePrivate = false, signal?: AbortSignal) =>
       request<AssetOperationSummary[]>(`${base}?publicOnly=${!includePrivate}`, { signal }),
-    enqueue: (input: { operationId: string; kind: AssetOperationKind; assetIds: string[] }) =>
+    enqueue: (input: {
+      operationId: string;
+      kind: AssetOperationKind;
+      assetIds: string[];
+      targetMode?: LibraryMode;
+    }) =>
       request<AssetOperationSummary>(
         base,
         { method: 'POST', body: JSON.stringify(input) },

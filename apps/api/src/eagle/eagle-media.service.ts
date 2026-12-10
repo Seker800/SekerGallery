@@ -1,3 +1,4 @@
+import { LIBRARY_ROUTE } from '@sekereagle/library-core';
 import {
   parseRangeHeader,
   isObjectRangeNotSatisfiableError,
@@ -154,7 +155,7 @@ export class EagleMediaService {
       overlap: pyramid.overlap,
       format: pyramid.format,
       maxLevel: pyramid.maxLevel,
-      tileUrlTemplate: `/api/${this.libraryMode === 'PHOTO' ? 'photos' : 'eagle'}/assets/${encodeURIComponent(assetId)}/pyramids/${encodeURIComponent(pyramid.id)}/tiles/{level}/{x}/{y}`,
+      tileUrlTemplate: `/api/${LIBRARY_ROUTE[this.libraryMode]}/assets/${encodeURIComponent(assetId)}/pyramids/${encodeURIComponent(pyramid.id)}/tiles/{level}/{x}/{y}`,
     };
   }
 

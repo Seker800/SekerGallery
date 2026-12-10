@@ -1,3 +1,4 @@
+import { type LibraryMode } from './index';
 export const ASSET_OPERATION_KINDS = [
   'SEND',
   'TRASH',
@@ -128,6 +129,7 @@ export interface AssetOperationSummary {
   id: string;
   kind: AssetOperationKind;
   libraryMode: LibraryModeForOperation;
+  targetMode?: LibraryMode;
   total: number;
   completed: number;
   /** Idempotent no-ops, included in completed for older clients. */
@@ -139,7 +141,7 @@ export interface AssetOperationSummary {
   state: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'STOPPED';
   errors: Array<{ code: string; count: number }>;
 }
-type LibraryModeForOperation = 'MATERIAL' | 'PHOTO';
+type LibraryModeForOperation = LibraryMode;
 export function assetOperationState(
   counts: Pick<AssetOperationSummary, 'queued' | 'running' | 'failed' | 'cancelled'>,
 ): AssetOperationSummary['state'] {

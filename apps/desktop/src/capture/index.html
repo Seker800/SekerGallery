@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; media-src blob:"
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SekerGallery</title>
+    <link rel="stylesheet" href="capture.css" />
+  </head>
+  <body>
+    <img id="desktop" alt="" draggable="false" />
+    <div id="hint" role="status">拖动鼠标选择范围 · Esc 取消</div>
+    <div id="selection" hidden>
+      <canvas id="ink"></canvas>
+      <span id="dimensions"></span>
+      <div class="handle" data-edge="nw"></div>
+      <div class="handle" data-edge="ne"></div>
+      <div class="handle" data-edge="sw"></div>
+      <div class="handle" data-edge="se"></div>
+    </div>
+    <div id="toolbar" role="toolbar" hidden>
+      <button id="screenshot" aria-pressed="true">截图</button>
+      <button id="recording" aria-pressed="false">录屏</button>
+      <span id="tools">
+        <button id="move" aria-pressed="false">选区</button>
+        <button id="brush" aria-pressed="false">画笔</button>
+        <button id="eraser" aria-pressed="false">橡皮</button>
+        <label> <input id="color" type="color" value="#ff424d" aria-label="画笔颜色" /></label>
+        <label
+          ><input id="size" type="number" min="1" max="128" value="1" aria-label="笔刷像素粗细" />
+          px</label
+        >
+        <button id="undo" disabled>撤回</button>
+      </span>
+      <span id="audio" hidden>
+        <label id="system-option"><input type="checkbox" id="system" />电脑声音</label>
+        <label><input type="checkbox" id="microphone" />麦克风</label>
+      </span>
+      <button id="cancel">取消</button>
+      <button id="finish">存入临时</button>
+    </div>
+    <div id="error" role="alert" hidden></div>
+    <script src="capture.js" defer></script>
+  </body>
+</html>

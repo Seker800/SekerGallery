@@ -1,3 +1,4 @@
+import { LIBRARY_ROUTE } from '@sekereagle/library-core';
 import type { EagleAssetListResponseDto, EagleAssetResponseDto } from './eagle-asset-response.dto';
 import { Prisma } from '@prisma/client';
 import { COLOR_PROCESSOR_VERSION } from './eagle-color-search';
@@ -146,11 +147,11 @@ export function serializeAssetList(asset: AssetListRecord): EagleAssetListRespon
   return {
     ...safe,
     byteSize: Number(asset.byteSize),
-    originalUrl: `/api/${asset.libraryMode === 'PHOTO' ? 'photos' : 'eagle'}/assets/${asset.id}/original`,
+    originalUrl: `/api/${LIBRARY_ROUTE[asset.libraryMode]}/assets/${asset.id}/original`,
     renditions: browsingRenditions.map((rendition) => ({
       ...rendition,
       byteSize: Number(rendition.byteSize),
-      url: `/api/${asset.libraryMode === 'PHOTO' ? 'photos' : 'eagle'}/assets/${asset.id}/renditions/${rendition.id}`,
+      url: `/api/${LIBRARY_ROUTE[asset.libraryMode]}/assets/${asset.id}/renditions/${rendition.id}`,
     })),
     manualTags: manualTagLinks.map(({ tag }) => tag),
   };

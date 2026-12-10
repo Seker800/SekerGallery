@@ -1,3 +1,4 @@
+import { isLibraryMode } from '@sekereagle/library-core';
 import { BrowserOriginGuard } from './browser-origin.guard';
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
@@ -37,17 +38,13 @@ export class AccessAuthGuard implements CanActivate {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method))
       this.browserOrigin.canActivate(context);
     const mode = Reflect.getMetadata(LIBRARY_MODE, context.getClass?.() ?? Object) as unknown;
-    if (mode !== 'PHOTO' && mode !== 'MATERIAL') {
+    if (!isLibraryMode(mode)) {
       // Unknown routes must not inherit another mode's unlock; asset controllers declare their mode.
       request.user.canViewPrivate = false;
       request.user.privacyVisibleUntil = null;
       return true;
     }
-    const visibleUntil = await this.privacyVisibility.readGrant(
-      request.user.sub,
-      request,
-      mode === 'PHOTO' ? 'PHOTO' : 'MATERIAL',
-    );
+    const visibleUntil = await this.privacyVisibility.readGrant(request.user.sub, request, mode);
     request.user.canViewPrivate = visibleUntil !== null;
     request.user.privacyVisibleUntil = visibleUntil?.toISOString() ?? null;
     return true;

@@ -1,3 +1,4 @@
+import { defaultLibraryTransferTarget } from '@sekereagle/library-core';
 import { publishWorkspaceCommandCompletion } from '../../lib/workspace-refresh';
 import { getDesktopCacheBridge } from '../../lib/media-resolver';
 import { createEagleApi } from '../../lib/eagle-api';
@@ -277,7 +278,7 @@ export class AssetOperationRefresher {
       if (actual.commandType === 'BATCH_EDIT_RENDER' && actual.completed > 0)
         this.addDestination(mode, ['ACTIVE', 'PRIVATE']);
       if (actual.kind === 'SEND') {
-        const target = mode === 'PHOTO' ? 'MATERIAL' : 'PHOTO';
+        const target = actual.targetMode ?? defaultLibraryTransferTarget(mode);
         this.dirtyMetadata.add(target);
         if (actual.completed > 0) this.addDestination(target, ['ACTIVE', 'PRIVATE']);
       }

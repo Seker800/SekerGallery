@@ -1,4 +1,4 @@
-export const LIBRARY_MODES = ['MATERIAL', 'PHOTO'] as const;
+export const LIBRARY_MODES = ['MATERIAL', 'PHOTO', 'WORKS', 'TEMPORARY'] as const;
 export type LibraryMode = (typeof LIBRARY_MODES)[number];
 
 export interface LibraryScope {
@@ -6,9 +6,28 @@ export interface LibraryScope {
   readonly libraryMode: LibraryMode;
 }
 
+export const LIBRARY_ROUTE = {
+  MATERIAL: 'eagle',
+  PHOTO: 'photos',
+  WORKS: 'works',
+  TEMPORARY: 'temporary',
+} as const satisfies Record<LibraryMode, string>;
+
+export function defaultLibraryTransferTarget(source: LibraryMode): LibraryMode {
+  return source === 'MATERIAL' ? 'PHOTO' : 'MATERIAL';
+}
+
+export function libraryModeForRoute(route: string): LibraryMode | undefined {
+  return LIBRARY_MODES.find((mode) => LIBRARY_ROUTE[mode] === route);
+}
+
+export function isLibraryMode(value: unknown): value is LibraryMode {
+  return LIBRARY_MODES.some((mode) => mode === value);
+}
+
 export function parseLibraryMode(value: unknown): LibraryMode {
   if (value === undefined) return 'MATERIAL';
-  if (value === 'MATERIAL' || value === 'PHOTO') return value;
+  if (isLibraryMode(value)) return value;
   throw new Error('Invalid library mode');
 }
 
@@ -58,3 +77,5 @@ export * from './color-search';
 export * from './color-palette';
 
 export * from './workspace-changes';
+
+export { ObjectUploadUrlError, resolveObjectUploadUrl } from './object-upload-url';

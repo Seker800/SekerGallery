@@ -1,12 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
-import {
-  ACCESS_COOKIE_NAME,
-  PRIVACY_VISIBILITY_COOKIE_NAME,
-  PHOTO_PRIVACY_VISIBILITY_COOKIE_NAME,
-  REFRESH_COOKIE_NAME,
-} from './auth.constants';
+import { ACCESS_COOKIE_NAME, LIBRARY_PRIVACY_COOKIES, REFRESH_COOKIE_NAME } from './auth.constants';
 import type { BrowserSession } from './auth.types';
 
 @Injectable()
@@ -29,8 +24,10 @@ export class BrowserSessionService {
   clear(response: Response): void {
     response.clearCookie(ACCESS_COOKIE_NAME, { ...this.options(), path: '/' });
     response.clearCookie(REFRESH_COOKIE_NAME, { ...this.options(), path: '/api/auth' });
-    response.clearCookie(PHOTO_PRIVACY_VISIBILITY_COOKIE_NAME, { ...this.options(), path: '/api' });
-    response.clearCookie(PRIVACY_VISIBILITY_COOKIE_NAME, { ...this.options(), path: '/api' });
+    const privacyOptions = { ...this.options(), path: '/api' };
+    for (const cookie of Object.values(LIBRARY_PRIVACY_COOKIES)) {
+      response.clearCookie(cookie, privacyOptions);
+    }
   }
 
   refreshToken(request: Request): string | undefined {

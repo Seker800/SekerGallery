@@ -1,3 +1,4 @@
+import { LIBRARY_MODES, type LibraryMode, type WorkspaceChanges } from '@sekereagle/library-core';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -6,7 +7,7 @@ import {
   type WorkspaceChangeEvent,
 } from '@sekereagle/library-core';
 type Revisions = Partial<Record<WorkspaceChangeKind, string>>;
-export type WorkspaceVisibility = boolean | Record<'MATERIAL' | 'PHOTO', boolean>;
+export type WorkspaceVisibility = boolean | Record<LibraryMode, boolean>;
 
 /** Post-commit invalidation hints only. Reconnect changes the epoch instead of replaying facts. */
 export class WorkspaceChangeState {
@@ -36,7 +37,7 @@ export class WorkspaceChangeState {
   }
   snapshot(ownerId: string, includePrivate: WorkspaceVisibility) {
     if (!this.ready) throw new Error('WORKSPACE_CHANGE_LISTENER_UNAVAILABLE');
-    const scope = (mode: 'MATERIAL' | 'PHOTO') => {
+    const scope = (mode: LibraryMode) => {
       const values = this.owners.get(JSON.stringify([ownerId, mode]));
       return Object.fromEntries(
         WORKSPACE_CHANGE_KINDS.map((kind) => [
@@ -49,6 +50,11 @@ export class WorkspaceChangeState {
         ]),
       ) as Record<WorkspaceChangeKind, string>;
     };
-    return { epoch: this.epoch, scopes: { MATERIAL: scope('MATERIAL'), PHOTO: scope('PHOTO') } };
+    return {
+      epoch: this.epoch,
+      scopes: Object.fromEntries(
+        LIBRARY_MODES.map((mode) => [mode, scope(mode)]),
+      ) as WorkspaceChanges['scopes'],
+    };
   }
 }

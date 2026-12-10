@@ -18,7 +18,8 @@ export function getDesktopAssetDragBridge(
   libraryMode: LibraryMode = 'MATERIAL',
 ): DesktopAssetDragBridge | null {
   const candidate = (globalThis as { sekerDesktop?: Partial<SekerDesktopBridge> }).sekerDesktop;
-  if (libraryMode === 'PHOTO') {
+  if (libraryMode !== 'MATERIAL') {
+    if (libraryMode !== 'PHOTO' && !candidate?.additionalLibraryModes) return null;
     if (
       candidate?.version !== 1 ||
       typeof candidate.prepareLibraryAssetDrag !== 'function' ||

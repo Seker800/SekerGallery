@@ -1,12 +1,13 @@
+import { LIBRARY_ROUTE, libraryModeForRoute, parseLibraryMode } from '@sekereagle/library-core';
 import { libraryApiPath, type LibraryMode } from './library-api-scope';
 import { t } from '../i18n';
 const UUID_V4 = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const TILE_PATH = new RegExp(
-  `^/api/(eagle|photos)/assets/(${UUID_V4})/pyramids/(${UUID_V4})/tiles/(0|[1-9]\\d*)/(0|[1-9]\\d*)/(0|[1-9]\\d*)$`,
+  `^/api/(${Object.values(LIBRARY_ROUTE).join('|')})/assets/(${UUID_V4})/pyramids/(${UUID_V4})/tiles/(0|[1-9]\\d*)/(0|[1-9]\\d*)/(0|[1-9]\\d*)$`,
   'i',
 );
 const DESKTOP_CLIPBOARD_RENDITION_URL = new RegExp(
-  `^sekereagle-media://rendition/(?:(material|photo)/)?(?:thumbnail|preview)/(${UUID_V4})/(${UUID_V4})$`,
+  `^sekereagle-media://rendition/(?:(material|photo|works|temporary)/)?(?:thumbnail|preview)/(${UUID_V4})/(${UUID_V4})$`,
   'i',
 );
 export type DesktopMediaRequest = (
@@ -34,6 +35,7 @@ export interface SekerDesktopBridge {
   }): Promise<{ token: string }>;
 
   readonly mediaCacheVersion?: number;
+  readonly additionalLibraryModes?: boolean;
   refreshSession?(): Promise<{ status: number; code: string | null }>;
   createMediaUrl(media: DesktopMediaRequest): string;
   getCacheStatus?(): Promise<DesktopCacheStatus>;
@@ -190,7 +192,7 @@ export function resolveEagleMediaPath(path: string): string {
         y: Number(tile[6]),
       },
       path,
-      tile[1] === 'photos' ? 'PHOTO' : 'MATERIAL',
+      libraryModeForRoute(tile[1])!,
     );
   }
   return path;
@@ -201,7 +203,7 @@ export function resolveClipboardImageUrl(url: string): string {
   if (!rendition) throw new Error(t('图片复制来源未通过能力校验。'));
   return libraryApiPath(
     `/api/eagle/assets/${rendition[2]}/renditions/${rendition[3]}`,
-    rendition[1] === 'photo' ? 'PHOTO' : 'MATERIAL',
+    parseLibraryMode(rendition[1]?.toUpperCase()),
   );
 }
 function resolveMediaRequest(
@@ -211,7 +213,9 @@ function resolveMediaRequest(
 ): string {
   const bridge = desktopBridge();
   if (!bridge) return fallback;
-  if (libraryMode === 'PHOTO' && bridge.mediaCacheVersion !== 2) return fallback;
+  if (libraryMode !== 'MATERIAL' && bridge.mediaCacheVersion !== 2) return fallback;
+  if ((libraryMode === 'WORKS' || libraryMode === 'TEMPORARY') && !bridge.additionalLibraryModes)
+    return fallback;
   const scoped = bridge.mediaCacheVersion === 2 ? { ...media, libraryMode } : media;
   const resolved = bridge.createMediaUrl(scoped);
   if (resolved !== canonicalDesktopUrl(scoped)) throw new Error(t('桌面媒体地址未通过能力校验。'));

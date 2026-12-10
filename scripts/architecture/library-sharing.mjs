@@ -31,6 +31,7 @@ export function readLibrarySources(root) {
 
 const page = 'apps/web/src/components/eagle/SekerEaglePage.tsx';
 const card = 'apps/web/src/components/eagle/EagleAssetCard.tsx';
+const additionalLibrariesModule = 'apps/api/src/eagle/additional-libraries.module.ts';
 const photoModule = 'apps/api/src/photos/photo-library.module.ts';
 const neutralCore = [
   'eagle-masonry-layout.ts',
@@ -337,13 +338,23 @@ function checkOperationsBackground(file, tree, report) {
       if (ts.isNewExpression(node) && ts.isIdentifier(node.expression))
         for (const [name, module] of required)
           if (importedIdentity(tree, node.expression.text, name, module)) constructed.add(name);
-      if (ts.isArrayLiteralExpression(node))
-        bothModes ||=
-          node.elements.length === 2 &&
-          node.elements.every(ts.isStringLiteral) &&
-          new Set(node.elements.map((item) => item.text)).size === 2 &&
-          node.elements.some((item) => item.text === 'MATERIAL') &&
-          node.elements.some((item) => item.text === 'PHOTO');
+      if (ts.isVariableDeclaration(node) && node.name.getText(tree) === 'recoveries') {
+        const enumeration =
+          node.initializer && ts.isCallExpression(node.initializer)
+            ? node.initializer.expression
+            : null;
+        bothModes =
+          !!enumeration &&
+          ts.isPropertyAccessExpression(enumeration) &&
+          enumeration.name.text === 'map' &&
+          ts.isIdentifier(enumeration.expression) &&
+          importedIdentity(
+            tree,
+            enumeration.expression.text,
+            'LIBRARY_MODES',
+            '@sekereagle/library-core',
+          );
+      }
     });
   const hosts = new Set();
   walk(tree, (node) => {
@@ -401,6 +412,7 @@ export function checkLibrarySharing(sources) {
     ...Object.keys(composition),
     ...neutralCore,
     photoModule,
+    additionalLibrariesModule,
     'apps/api/src/eagle/eagle.module.ts',
   ]) {
     if (!sources.has(file))

@@ -39,3 +39,9 @@ test('empty owner is rejected and incoming scope cannot be mutated', () => {
   assert.throws(() => Object.assign(scope, { libraryMode: 'MATERIAL' }));
   assert.equal(scope.libraryMode, 'PHOTO');
 });
+
+test('works and temporary are independent scopes for the same owner', () => {
+  const modes = ['MATERIAL', 'PHOTO', 'WORKS', 'TEMPORARY'];
+  const scopes = modes.map((mode) => createLibraryScope('owner-a', parseLibraryMode(mode)));
+  assert.equal(new Set(scopes.map(libraryScopeKey)).size, modes.length);
+});

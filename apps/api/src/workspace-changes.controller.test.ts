@@ -5,7 +5,7 @@ import { WorkspaceChangesController } from './workspace-changes.controller';
 import { AccessAuthGuard } from './auth/access-auth.guard';
 import { BrowserPrincipalGuard } from './auth/browser-principal.guard';
 
-test('changes transport derives owner and checks private grants independently for both modes', async () => {
+test('changes transport derives owner and checks private grants independently for each library', async () => {
   const calls: unknown[] = [];
   const controller = new WorkspaceChangesController(
     {
@@ -22,8 +22,8 @@ test('changes transport derives owner and checks private grants independently fo
   await controller.snapshot({ sub: 'owner-a', canViewPrivate: false } as never, {} as never);
   await controller.snapshot({ sub: 'owner-b', canViewPrivate: true } as never, {} as never);
   assert.deepEqual(calls, [
-    ['owner-a', { MATERIAL: false, PHOTO: true }],
-    ['owner-b', { MATERIAL: false, PHOTO: true }],
+    ['owner-a', { MATERIAL: false, PHOTO: true, WORKS: false, TEMPORARY: false }],
+    ['owner-b', { MATERIAL: false, PHOTO: true, WORKS: false, TEMPORARY: false }],
   ]);
   assert.deepEqual(Reflect.getMetadata(GUARDS_METADATA, WorkspaceChangesController), [
     AccessAuthGuard,

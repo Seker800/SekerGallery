@@ -254,6 +254,9 @@ export class LibraryOperationAdmissionService {
   async enqueue(principal: AuthPrincipal, input: EnqueueAssetOperationDto) {
     if (assetOperationProtocol(input.kind)?.admission !== 'DIRECT')
       throw new BadRequestException('不支持此操作，请使用对应功能入口。');
+    const targetMode = input.targetMode ?? null;
+    if (targetMode && (input.kind !== 'SEND' || targetMode === this.libraryMode))
+      throw new BadRequestException('请选择另一个图库作为发送目标。');
     const ids = [...new Set(input.assetIds)].sort();
     if (input.kind === 'EMPTY_TRASH' ? ids.length !== 0 : ids.length === 0)
       throw new BadRequestException('请选择要处理的资源。');
@@ -280,6 +283,7 @@ export class LibraryOperationAdmissionService {
               throw new NotFoundException('操作不存在。');
             if (
               existing.kind !== input.kind ||
+              (existing.targetMode ?? null) !== targetMode ||
               JSON.stringify(existing.inputIds) !== JSON.stringify(ids)
             )
               throw new ConflictException('操作标识与选择不一致。');
@@ -446,6 +450,7 @@ export class LibraryOperationAdmissionService {
               ownerId: principal.sub,
               libraryMode: this.libraryMode,
               kind: input.kind,
+              targetMode,
               inputIds: ids,
               authVersion: principal.authVersion,
               isPrivate,

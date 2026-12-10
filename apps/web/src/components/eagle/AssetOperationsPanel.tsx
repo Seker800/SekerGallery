@@ -1,3 +1,4 @@
+import { libraryLabel } from '../../lib/library-labels';
 import { operationKindPresentation } from './asset-operation-kind';
 import { useAssetOperationActions } from './useAssetOperationActions';
 import type { AssetOperationSummary } from '@sekereagle/library-core';
@@ -60,15 +61,14 @@ export function AssetOperationsPanel({
       operation.kind,
       operation.libraryMode,
       operation.commandType,
+      operation.targetMode,
     );
     return (
       <article key={operation.id} className={styles.card} data-state={operation.state}>
         <header>
           <div className={styles.identity}>
             <h3>{presentation.title}</h3>
-            <span className={styles.badge}>
-              {operation.libraryMode === 'PHOTO' ? t('照片') : t('素材')}
-            </span>
+            <span className={styles.badge}>{libraryLabel(operation.libraryMode)}</span>
           </div>
           <strong className={styles.state}>{state(operation)}</strong>
         </header>

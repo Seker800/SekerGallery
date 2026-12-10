@@ -1,3 +1,4 @@
+import { LIBRARY_MODES, type LibraryMode } from '@sekereagle/library-core';
 import { Controller, Get, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
@@ -22,6 +23,10 @@ class WorkspaceChangeScopeDto {
     additionalProperties: { type: 'string' },
   })
   PHOTO!: WorkspaceChanges['scopes']['PHOTO'];
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' } })
+  WORKS!: WorkspaceChanges['scopes']['WORKS'];
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' } })
+  TEMPORARY!: WorkspaceChanges['scopes']['TEMPORARY'];
 }
 class WorkspaceHealthDto {
   @ApiProperty({ enum: ['ONLINE', 'OFFLINE'] }) worker!: 'ONLINE' | 'OFFLINE';
@@ -48,14 +53,16 @@ export class WorkspaceChangesController {
     @Req() request: Request,
   ): Promise<WorkspaceChangesResponseDto> {
     try {
-      const [material, photo] = await Promise.all([
-        this.privacy.readGrant(principal.sub, request, 'MATERIAL'),
-        this.privacy.readGrant(principal.sub, request, 'PHOTO'),
-      ]);
-      return await this.changes.snapshot(principal.sub, {
-        MATERIAL: material !== null,
-        PHOTO: photo !== null,
-      });
+      const grants = await Promise.all(
+        LIBRARY_MODES.map(
+          async (mode) =>
+            [mode, (await this.privacy.readGrant(principal.sub, request, mode)) !== null] as const,
+        ),
+      );
+      return await this.changes.snapshot(
+        principal.sub,
+        Object.fromEntries(grants) as Record<LibraryMode, boolean>,
+      );
     } catch {
       throw new ServiceUnavailableException('自动更新暂时不可用，现有结果已保留。');
     }

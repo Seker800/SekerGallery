@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@prisma/client';
 import { smartFolderMatchWhere } from '@sekereagle/library-persistence';
 import type { LibraryMemoryIndex } from './reader-index';
 import { memoryDateTime } from './reader-index';
@@ -30,7 +31,7 @@ export function residentSmartFolderPage(
 ): ImageSearchPosition[] {
   const { where, folderIds, limit, after, ordinaryMembersPossible, includePrivate, trash } =
     options;
-  const scope = { ownerId: index.ownerId, libraryMode: index.libraryMode as 'PHOTO' | 'MATERIAL' };
+  const scope = { ownerId: index.ownerId, libraryMode: index.libraryMode as LibraryMode };
   const visible: AssetSearchWhere = {
     AND: [
       where,

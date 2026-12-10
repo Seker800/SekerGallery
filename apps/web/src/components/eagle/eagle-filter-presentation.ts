@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@sekereagle/library-core';
 import {
   getEagleFilterFieldDefinition,
   getEagleFilterFields,
@@ -30,6 +31,8 @@ export function getFilterPresentation(field: EagleFilterField) {
     })),
   };
 }
-export function getFilterPresentations(mode: 'MATERIAL' | 'PHOTO') {
-  return getEagleFilterFields(mode).map(({ field }) => getFilterPresentation(field));
+export function getFilterPresentations(mode: LibraryMode) {
+  return getEagleFilterFields(mode === 'PHOTO' ? 'PHOTO' : 'MATERIAL').map(({ field }) =>
+    getFilterPresentation(field),
+  );
 }

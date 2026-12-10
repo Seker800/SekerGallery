@@ -17,6 +17,7 @@ export type OperationWithItems = Pick<
   | 'cancelledWeight'
   | 'errorCounts'
 > & {
+  targetMode?: EagleAssetOperation['targetMode'];
   undoOfId?: string | null;
   inputIds?: string[];
   items?: Array<Pick<EagleAssetOperationItem, 'status' | 'weight' | 'errorCode'>>;

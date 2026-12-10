@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@sekereagle/library-core';
 import { IconSend } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
@@ -8,12 +9,14 @@ import styles from './EagleAssetActionMenu.module.css';
 export function EagleSendAssetsMenuItem({
   assetIds,
   label,
+  targetMode,
   disabled,
   reason,
   onQueued,
 }: {
   assetIds: string[];
   label: string;
+  targetMode: LibraryMode;
   disabled: boolean;
   reason?: string;
   onQueued: (result: AssetOperationSummary) => void | Promise<void>;
@@ -35,7 +38,7 @@ export function EagleSendAssetsMenuItem({
     setPending(true);
     setError(null);
     try {
-      const result = await enqueue('SEND', assetIds);
+      const result = await enqueue('SEND', assetIds, targetMode);
       if (active.current) await onQueued(result);
     } catch (cause) {
       if (active.current)

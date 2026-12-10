@@ -1,3 +1,5 @@
+import { LIBRARY_MODES } from '@sekereagle/library-core';
+import type { LibraryMode } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { EagleRenditionResponseDto } from './eagle-asset-update.dto';
 
@@ -53,7 +55,7 @@ export class EagleAssetListResponseDto {
   photoMetadata?: EaglePhotoMetadataResponseDto | null;
   @ApiPropertyOptional({ type: EaglePhotoLocationResponseDto, nullable: true })
   photoLocation?: EaglePhotoLocationResponseDto | null;
-  @ApiPropertyOptional({ enum: ['MATERIAL', 'PHOTO'] }) libraryMode?: 'MATERIAL' | 'PHOTO';
+  @ApiPropertyOptional({ enum: LIBRARY_MODES }) libraryMode?: LibraryMode;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) originalName!: string;
   @ApiProperty({ type: String }) displayName!: string;

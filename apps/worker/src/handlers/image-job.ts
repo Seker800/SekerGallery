@@ -142,7 +142,8 @@ export const imageJob: AssetFamilyHandler = async ({ job, remoteRequired, contex
         : undefined,
       kind: job.kind,
       processorVersion: job.processorVersion,
-      mode: asset.libraryMode,
+      // Remote nodes need the rendering profile, independent of library membership.
+      mode: asset.libraryMode === 'PHOTO' ? ('PHOTO' as const) : ('MATERIAL' as const),
       detailsOnly: sourceDetailsOnly,
       verifiesOriginalHash: sourceDetails.verifiesOriginalHash,
     };

@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@sekereagle/library-core';
 import { photoStatisticsFactFieldsSql } from './photos/photo-statistics-query';
 import { assertSafeRuntimeTarget } from '@sekereagle/config';
 import { Client } from 'pg';
@@ -91,7 +92,7 @@ export async function startLibraryReader(env = process.env) {
     // Warm known scopes once, then inspect only the tiny enabled state table. No
     // periodic asset discovery, image access, inference or business queue execution.
     const scopes = (
-      await db.query<{ ownerId: string; libraryMode: 'PHOTO' | 'MATERIAL' }>(
+      await db.query<{ ownerId: string; libraryMode: LibraryMode }>(
         'SELECT "ownerId","libraryMode" FROM "EagleLibraryReadState"',
       )
     ).rows;
@@ -108,7 +109,7 @@ export async function startLibraryReader(env = process.env) {
         }
       }
       for (const scope of (
-        await db.query<{ ownerId: string; libraryMode: 'PHOTO' | 'MATERIAL' }>(
+        await db.query<{ ownerId: string; libraryMode: LibraryMode }>(
           'SELECT "ownerId","libraryMode" FROM "EagleLibraryReadState" WHERE enabled',
         )
       ).rows) {

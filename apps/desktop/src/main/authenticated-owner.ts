@@ -41,7 +41,7 @@ export class AuthenticatedOwner {
       }
       const body = await response.json();
       if (generation !== this.generation) return null;
-      const identity = readIdentity(body);
+      const identity = readAuthenticatedIdentity(body);
       if (!identity) {
         this.cached = null;
         return null;
@@ -60,7 +60,7 @@ export interface AuthenticatedIdentity {
   deploymentId: string;
 }
 
-function readIdentity(value: unknown): AuthenticatedIdentity | null {
+export function readAuthenticatedIdentity(value: unknown): AuthenticatedIdentity | null {
   if (!value || typeof value !== 'object') return null;
   const user = (value as { user?: unknown }).user;
   if (!user || typeof user !== 'object') return null;

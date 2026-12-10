@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@sekereagle/library-core';
 import { memo, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { IconCheck, IconLock } from '@tabler/icons-react';
 import { t } from '../../i18n';
@@ -31,12 +32,13 @@ export interface AssetCardActions {
 interface EagleAssetCardProps {
   asset: EagleAssetListItem;
   stack?: EaglePhotoStack;
+  favorite?: boolean;
   selected: boolean;
   disabled: boolean;
   selectionMode: boolean;
   batchSelection: boolean;
   dragEnabled: boolean;
-  libraryMode: 'MATERIAL' | 'PHOTO';
+  libraryMode: LibraryMode;
   layout?: AssetCardLayout;
   scheduler: MediaLoadScheduler;
   loadService?: ThumbnailLoadService;
@@ -46,6 +48,7 @@ interface EagleAssetCardProps {
 function EagleAssetCardView({
   asset,
   stack,
+  favorite,
   selected,
   disabled,
   selectionMode,
@@ -64,7 +67,7 @@ function EagleAssetCardView({
       disabled={disabled}
       data-asset-id={asset.id}
       type="button"
-      className={`${styles.assetCard} ${selected ? styles.assetCardSelected : ''}`}
+      className={`${styles.assetCard} ${selected ? styles.assetCardSelected : ''}${favorite ? `，${t('已收藏')}` : ''}`}
       aria-pressed={selected}
       aria-label={`${asset.displayName}，${asset.format.toUpperCase()}${stack ? `，${t('照片组，共 {{value1}} 张', { value1: stack.assetIds.length })}` : ''}`}
       draggable={dragEnabled}
@@ -91,7 +94,7 @@ function EagleAssetCardView({
         {getEagleLivePhotoContentUrl(asset) && (
           <span className={styles.livePhotoBadge}>{t('实况')}</span>
         )}
-        <EagleStackBadge count={stack?.assetIds.length ?? 0} />
+        <EagleStackBadge count={stack?.assetIds.length ?? 0} favorite={favorite} />
         {(selectionMode || batchSelection) && (
           <span className={styles.selectionMark}>{selected && <IconCheck size={13} />}</span>
         )}

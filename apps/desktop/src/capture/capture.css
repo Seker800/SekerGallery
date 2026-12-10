@@ -1,0 +1,143 @@
+:root {
+  font:
+    13px system-ui,
+    sans-serif;
+  color: #f8f8f9;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  cursor: crosshair;
+  user-select: none;
+  background: #171920;
+}
+#desktop {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#selection {
+  position: fixed;
+  box-shadow: 0 0 0 200vmax #07091185;
+  outline: 1px solid #8bafff;
+  touch-action: none;
+}
+#ink {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+#dimensions,
+#hint,
+#error {
+  position: fixed;
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: #171920ef;
+}
+#hint,
+#error {
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+#hint {
+  pointer-events: none;
+}
+#error {
+  background: #742936;
+  max-width: min(540px, 90vw);
+}
+#dimensions {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.handle {
+  position: absolute;
+  background: #9fbbff;
+  border: 1px solid #172138;
+  width: 9px;
+  height: 9px;
+}
+[data-edge='nw'] {
+  top: -5px;
+  left: -5px;
+  cursor: nwse-resize;
+}
+[data-edge='ne'] {
+  top: -5px;
+  right: -5px;
+  cursor: nesw-resize;
+}
+[data-edge='sw'] {
+  bottom: -5px;
+  left: -5px;
+  cursor: nesw-resize;
+}
+[data-edge='se'] {
+  bottom: -5px;
+  right: -5px;
+  cursor: nwse-resize;
+}
+#toolbar,
+#tools,
+#audio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#toolbar {
+  position: fixed;
+  max-width: calc(100vw - 16px);
+  flex-wrap: wrap;
+  cursor: default;
+  background: #1b1e27;
+  border: 1px solid #444a5b;
+  padding: 6px;
+  border-radius: 8px;
+  box-shadow: 0 5px 18px #0006;
+}
+button,
+input {
+  font: inherit;
+}
+button {
+  border: none;
+  background: transparent;
+  border-radius: 4px;
+  color: inherit;
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+button:hover:not(:disabled),
+button[aria-pressed='true'] {
+  background: #39445c;
+}
+button:disabled {
+  color: #9b9dab;
+}
+#finish {
+  background: #a5bfff;
+  color: #141e32;
+  font-weight: 600;
+}
+#size {
+  width: 47px;
+}
+#color {
+  width: 30px;
+  padding: 0 2px;
+}

@@ -880,6 +880,7 @@ describe('SekerEaglePage', () => {
     await waitFor(() =>
       expect(enqueueAssetOperationMock).toHaveBeenCalledWith({
         kind: 'SEND',
+        targetMode: 'PHOTO',
         assetIds: [asset.id],
         operationId: expect.any(String),
       }),
@@ -1751,6 +1752,8 @@ describe('SekerEaglePage', () => {
     const expectedActions = [
       '收藏',
       '发送到照片',
+      '发送到作品',
+      '发送到临时',
       '编辑照片',
       '另存为…',
       '复制到剪贴板',
@@ -3051,6 +3054,7 @@ describe('SekerEaglePage', () => {
     await waitFor(() =>
       expect(enqueueAssetOperationMock).toHaveBeenCalledWith({
         kind: 'SEND',
+        targetMode: 'MATERIAL',
         assetIds: [asset.id, second.id],
         operationId: expect.any(String),
       }),

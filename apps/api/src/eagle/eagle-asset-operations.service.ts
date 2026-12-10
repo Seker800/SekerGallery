@@ -758,7 +758,11 @@ export class EagleAssetOperationService implements OnModuleDestroy {
     const requests = items.map((entry) => {
       const entrySnapshots = entry.snapshots as unknown as Snapshot[];
       return {
-        input: { assetIds: entry.assetIds, operationId: entry.id },
+        input: {
+          assetIds: entry.assetIds,
+          operationId: entry.id,
+          targetMode: operation.targetMode ?? undefined,
+        },
         expected: new Map(entrySnapshots.map((row) => [row.id, row])),
         guard: {
           beforePublish: (tx: Prisma.TransactionClient) => this.assertActor(tx, operation, [entry]),

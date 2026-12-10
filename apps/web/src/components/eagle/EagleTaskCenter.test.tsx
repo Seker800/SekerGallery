@@ -62,7 +62,7 @@ beforeEach(() => {
   vi.mocked(api.fetchEagleTaskCenter).mockResolvedValue(summary);
   vi.mocked(api.fetchEagleTaskHistory).mockResolvedValue({ ...summary, groups: [] });
   vi.mocked(api.updateEagleTaskSchedule).mockResolvedValue(summary.settings);
-  const photoApi = {
+  const emptyApi = () => ({
     fetchEagleTaskCenter: vi.fn().mockResolvedValue({ ...summary, groups: [] }),
     fetchEagleTaskHistory: vi.fn().mockResolvedValue({ ...summary, groups: [] }),
     fetchEagleTaskEvents: vi.fn().mockResolvedValue([]),
@@ -70,10 +70,11 @@ beforeEach(() => {
     updateEagleTaskPolicy: vi.fn(),
     retryEagleTaskFamily: vi.fn(),
     startEagleTaskFamily: vi.fn(),
-  };
-  vi.mocked(api.createEagleTaskCenterApi).mockImplementation((mode) =>
-    mode === 'PHOTO'
-      ? photoApi
+  });
+  const additional = { PHOTO: emptyApi(), WORKS: emptyApi(), TEMPORARY: emptyApi() };
+  vi.mocked(api.createEagleTaskCenterApi).mockImplementation((mode = 'MATERIAL') =>
+    mode !== 'MATERIAL'
+      ? additional[mode]
       : {
           fetchEagleTaskCenter: api.fetchEagleTaskCenter,
           fetchEagleTaskHistory: api.fetchEagleTaskHistory,
@@ -294,7 +295,7 @@ describe('execution sections', () => {
 });
 
 describe('cross-library task visibility and controls', () => {
-  it('defaults to both libraries and routes a filtered action to its own library', async () => {
+  it('defaults to all libraries and routes a filtered action to its own library', async () => {
     const other = api.createEagleTaskCenterApi('PHOTO');
     vi.mocked(other.fetchEagleTaskCenter).mockResolvedValue({
       ...summary,
@@ -303,6 +304,8 @@ describe('cross-library task visibility and controls', () => {
     mount();
     await screen.findByRole('heading', { name: '代表色提取' });
     expect(screen.getByText('剩余 19 项')).toBeVisible();
+    expect(screen.getByRole('option', { name: '作品' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '临时' })).toBeInTheDocument();
     expect(within(screen.getAllByRole('article')[0]!).getByText('照片')).toBeVisible();
     fireEvent.change(screen.getByLabelText('查看范围'), { target: { value: 'PHOTO' } });
     await waitFor(() =>
@@ -315,7 +318,7 @@ describe('cross-library task visibility and controls', () => {
     expect(api.updateEagleTaskPolicy).not.toHaveBeenCalled();
   });
 
-  it('saves a shared window to both libraries and reports partial failures without claiming success', async () => {
+  it('saves a shared window to all libraries and reports partial failures without claiming success', async () => {
     const other = api.createEagleTaskCenterApi('PHOTO');
     vi.mocked(other.updateEagleTaskSchedule).mockRejectedValue(new Error('Unavailable'));
     mount();

@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@prisma/client';
 import { BadRequestException } from '@nestjs/common';
 import { zonedDayEnd, zonedDayStart } from '@sekereagle/library-core';
 import type { Prisma } from '@prisma/client';
@@ -24,7 +25,7 @@ export function readEagleFilterQuery(value: unknown): EagleFilterQuery {
 
 export function buildEagleFilterWhere(
   query: EagleFilterQuery,
-  libraryMode: 'MATERIAL' | 'PHOTO' = 'MATERIAL',
+  libraryMode: LibraryMode = 'MATERIAL',
   semanticWhere?: AssetSearchWhere,
 ): AssetSearchWhere {
   assertFilterMode(query, libraryMode);
@@ -400,9 +401,9 @@ function durationMultiplier(unit: EagleFilterRule['unit']): number {
   return 1_000;
 }
 
-export function assertFilterMode(query: EagleFilterQuery, libraryMode: 'MATERIAL' | 'PHOTO') {
+export function assertFilterMode(query: EagleFilterQuery, libraryMode: LibraryMode) {
   try {
-    assertEagleFilterQueryMode(query, libraryMode);
+    assertEagleFilterQueryMode(query, libraryMode === 'PHOTO' ? 'PHOTO' : 'MATERIAL');
   } catch (error) {
     throw new BadRequestException(error instanceof Error ? error.message : '筛选模式无效。');
   }

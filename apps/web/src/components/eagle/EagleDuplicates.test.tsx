@@ -27,7 +27,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../lib/eagle-duplicates-api', () => ({ createDuplicatesApi: () => mocks }));
 vi.mock('../../lib/asset-operations-api', () => ({
   createAssetOperationsApi: (mode: string) => ({
-    list: async () => mocks.operations.filter((row) => row.libraryMode === mode),
+    list: async () =>
+      mocks.operations
+        .filter((row) => row.libraryMode === mode)
+        .map((row) => ({ cancelled: 0, errors: [], ...row })),
     results: async (id: string) => {
       const operation = mocks.operations.find((row) => row.id === id);
       if (!operation) throw new ApiError('操作不存在', 404, null);
@@ -78,7 +81,10 @@ function render(onClose = () => {}) {
     reopen: () => view.rerender(show(true)),
     hide: () => view.rerender(show(false)),
     update: () => {
-      client.setQueryData(['eagle', 'owner', 'MATERIAL', 'operations', false], mocks.operations);
+      client.setQueryData(
+        ['eagle', 'owner', 'MATERIAL', 'operations', false],
+        mocks.operations.map((row) => ({ cancelled: 0, errors: [], ...row })),
+      );
       view.rerender(show());
     },
   };

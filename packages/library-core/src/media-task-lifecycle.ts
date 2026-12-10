@@ -1,3 +1,4 @@
+import { type LibraryMode } from './index';
 import { retryDelayMs } from './task-retry';
 
 /** Media execution commands and lease guards; independent of dashboard presentation. */
@@ -48,7 +49,7 @@ export function mediaClaimTransition(job: MediaClaimState, now: Date) {
 interface MediaExecution {
   id: string;
   ownerId: string;
-  libraryMode: 'MATERIAL' | 'PHOTO';
+  libraryMode: LibraryMode;
   assetId: string;
   assetRevision: number;
   leaseVersion: number;

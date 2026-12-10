@@ -1,3 +1,4 @@
+import { LIBRARY_MODES } from '@sekereagle/library-core';
 import type { memoryStatisticsSummary, memoryPhotoFacets } from './reader-protocol';
 import { residentColorPage } from './reader-color';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -18,9 +19,7 @@ import {
 
 const querySchema = z
   .object({
-    scope: z
-      .object({ ownerId: z.string().min(1), libraryMode: z.enum(['MATERIAL', 'PHOTO']) })
-      .strict(),
+    scope: z.object({ ownerId: z.string().min(1), libraryMode: z.enum(LIBRARY_MODES) }).strict(),
     where: z.record(z.string(), z.unknown()),
     action: z.enum([
       'page',

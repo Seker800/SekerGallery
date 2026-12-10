@@ -529,11 +529,107 @@ try {
     }
     throw new Error('upload validation timed out');
   }
+  async function finishBasicWorkbench() {
+    if (process.argv.includes('--serve')) {
+      const result = {
+        pid: process.pid,
+        origin,
+        loginUrl: `${origin}/__test/login`,
+        containers,
+        ownerId: owner.id,
+        basic: true,
+      };
+      await writeFile(
+        join(
+          artifacts,
+          process.env.PHOTO_WORKBENCH_TASK_CENTER === '1'
+            ? 'task-center-workbench.json'
+            : workbenchRecord,
+        ),
+        JSON.stringify(result, null, 2),
+      );
+      console.log(JSON.stringify({ origin, loginUrl: result.loginUrl, basic: true }));
+      await new Promise(() => {});
+    }
+    await cleanup();
+    process.exit(0);
+  }
+  if (process.env.PHOTO_WORKBENCH_LIBRARY_SCOPES === '1') {
+    child('apps/worker/dist/main.js', env, 'worker');
+    await verifyLibraryScopes();
+    await finishBasicWorkbench();
+  }
   const a = await upload('photos', sharpPhoto, 'public-sample-synthetic-exif.jpg'),
     b = await upload('photos', blurryPhoto, 'public-sample-blurred.jpg'),
     material = await upload('eagle', sharpPhoto, 'material-independent.jpg');
   assert.notEqual(a.assetId, material.assetId);
   assert.notEqual(a.assetId, b.assetId);
+  async function verifyLibraryScopes() {
+    const name = 'library-scope-match.jpg';
+    const seeded = await Promise.all(
+      ['eagle', 'photos', 'works', 'temporary'].map(async (route, index) => {
+        const image = await sharp(source)
+          .resize(280 + index)
+          .jpeg()
+          .toBuffer();
+        return [route, (await upload(route, image, name)).assetId];
+      }),
+    );
+    const headers = { cookie: `sekereagle_access=${accessToken}`, origin };
+    for (const [route, id] of seeded) {
+      const result = await api(`/${route}/assets?search=library-scope-match`);
+      assert.deepEqual(
+        result.items.map((item) => item.id),
+        [id],
+        route,
+      );
+      const original = await fetch(`${origin}/api/${route}/assets/${id}/original`, { headers });
+      assert.equal(original.status, 200, `original in ${route}`);
+      await original.arrayBuffer();
+      for (const [otherRoute] of seeded) {
+        if (route === otherRoute) continue;
+        const response = await fetch(`${origin}/api/${otherRoute}/assets/${id}`, { headers });
+        assert.equal(response.status, 404, `${route} asset must be invisible in ${otherRoute}`);
+      }
+    }
+    for (const route of ['works', 'temporary']) {
+      assert.equal((await fetch(`${origin}/api/${route}/assets`)).status, 401);
+    }
+    const tempId = seeded.find(([route]) => route === 'temporary')[1];
+    const invalid = await fetch(`${origin}/api/temporary/operations`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        operationId: randomUUID(),
+        kind: 'SEND',
+        assetIds: [tempId],
+        targetMode: 'TEMPORARY',
+      }),
+    });
+    assert.equal(invalid.status, 400, 'same-library sends are rejected');
+    await waitFor(
+      async () => (await api(`/temporary/assets/${tempId}`)).lifecycleStatus === 'READY',
+      'temporary image processing',
+    );
+    const receipt = await api('/temporary/operations', {
+      operationId: randomUUID(),
+      kind: 'SEND',
+      assetIds: [tempId],
+      targetMode: 'WORKS',
+    });
+    assert.equal(receipt.targetMode, 'WORKS');
+    await waitFor(async () => {
+      const row = (await api('/temporary/operations')).find((entry) => entry.id === receipt.id);
+      if (row?.state === 'STOPPED') throw new Error(`Send failed: ${JSON.stringify(row.errors)}`);
+      return row?.state === 'COMPLETED';
+    }, 'temporary to works transfer');
+    assert.deepEqual((await api('/temporary/assets?search=library-scope-match')).items, []);
+    assert.equal((await api('/works/assets?search=library-scope-match')).items.length, 2);
+    await upload('temporary', await sharp(source).resize(290).jpeg().toBuffer(), name);
+    console.log(
+      'Four library scopes passed real upload, search, original access, authentication and transfer.',
+    );
+  }
   for (const [mode, assetId] of [
     ['photos', a.assetId],
     ['eagle', material.assetId],
@@ -1614,29 +1710,7 @@ try {
     console.log(
       'Photo HTTP smoke passed: sessions, uploads, editor copies, camera formats, live photos and cross-library sends requested by flags.',
     );
-    if (process.argv.includes('--serve')) {
-      const result = {
-        pid: process.pid,
-        origin,
-        loginUrl: `${origin}/__test/login`,
-        containers,
-        ownerId: owner.id,
-        basic: true,
-      };
-      await writeFile(
-        join(
-          artifacts,
-          process.env.PHOTO_WORKBENCH_TASK_CENTER === '1'
-            ? 'task-center-workbench.json'
-            : workbenchRecord,
-        ),
-        JSON.stringify(result, null, 2),
-      );
-      console.log(JSON.stringify({ origin, loginUrl: result.loginUrl, basic: true }));
-      await new Promise(() => {});
-    }
-    await cleanup();
-    process.exit(0);
+    await finishBasicWorkbench();
   }
   // Synthetic historical import dates make the full-library date rail visible in acceptance.
   // Files without EXIF retain the production fallback: chronologicalAt equals libraryAddedAt.

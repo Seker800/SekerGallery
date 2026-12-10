@@ -1,3 +1,4 @@
+import { isLibraryMode, type LibraryMode } from '@sekereagle/library-core';
 import { isLibraryReadPath } from '../shared/library-read';
 import { contextBridge, ipcRenderer } from 'electron';
 import { createDesktopMediaUrl, type DesktopMediaIdentity } from '../shared/media-identity';
@@ -32,6 +33,7 @@ contextBridge.exposeInMainWorld('sekerDesktop', {
     return { token: parsePreparedDragToken(result.token) };
   },
   mediaCacheVersion: 2,
+  additionalLibraryModes: true,
   canReadLibrary: isLibraryReadPath,
   readLibrary(path: string, requestId: string) {
     if (!isLibraryReadPath(path)) throw new Error('Unsupported library read');
@@ -71,11 +73,7 @@ contextBridge.exposeInMainWorld('sekerDesktop', {
     return ipcRenderer.invoke('desktop:invalidate-asset', assetId);
   },
   onMediaRevoked(
-    listener: (event: {
-      assetId: string;
-      libraryMode: 'MATERIAL' | 'PHOTO';
-      status: number;
-    }) => void,
+    listener: (event: { assetId: string; libraryMode: LibraryMode; status: number }) => void,
   ) {
     if (typeof listener !== 'function') throw new Error('媒体撤回监听器无效。');
     const handle = (_event: Electron.IpcRendererEvent, input: unknown) => {
@@ -83,7 +81,7 @@ contextBridge.exposeInMainWorld('sekerDesktop', {
       const { assetId, libraryMode, status } = value ?? {};
       if (
         typeof assetId !== 'string' ||
-        (libraryMode !== 'MATERIAL' && libraryMode !== 'PHOTO') ||
+        !isLibraryMode(libraryMode) ||
         typeof status !== 'number' ||
         !Number.isSafeInteger(status)
       )

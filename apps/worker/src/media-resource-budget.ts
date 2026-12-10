@@ -23,7 +23,7 @@ export function mediaMemoryMiB(
   if (resource === 'REMOTE_MEDIA')
     return imageWorkMemoryMiB({
       kind: job.kind,
-      mode: job.libraryMode ?? 'MATERIAL',
+      mode: job.libraryMode === 'PHOTO' ? 'PHOTO' : 'MATERIAL',
       detailsOnly: job.processorVersion === PHOTO_SOURCE_DETAILS_PROCESSOR_VERSION,
     });
   if (job.kind === 'EXTRACT_COLOR_PALETTE') return 96;

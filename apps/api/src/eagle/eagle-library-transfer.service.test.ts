@@ -352,6 +352,7 @@ test('completed sends normalize IDs and replay selections larger than 100 withou
           ownerId: 'owner',
           sourceMode: 'PHOTO',
           sourceIds: ids,
+          targetMode: 'MATERIAL',
           status: 'COMPLETED',
           result,
         }),

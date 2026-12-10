@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@sekereagle/library-core';
 import type { AssetOperationKind } from '@sekereagle/library-core';
 import { EagleOperationChanges } from './eagle-operation-changes';
 import { LibraryUploadQueue } from '../../lib/library-upload-queue';
@@ -24,11 +25,7 @@ export type EaglePhotoView = 'timeline' | 'map' | 'people' | 'agent' | 'statisti
 // workspaces that still have a list in React Query; its existing GC bounds idle use.
 const caches = new WeakMap<QueryClient, Map<string, EagleWorkspaceCache>>();
 
-export function getEagleWorkspaceCache(
-  client: QueryClient,
-  ownerId: string,
-  mode: 'MATERIAL' | 'PHOTO',
-) {
+export function getEagleWorkspaceCache(client: QueryClient, ownerId: string, mode: LibraryMode) {
   let scopes = caches.get(client);
   if (!scopes) {
     scopes = new Map();
@@ -148,7 +145,7 @@ class EagleWorkspaceCache {
   constructor(
     private readonly client: QueryClient,
     ownerId: string,
-    mode: 'MATERIAL' | 'PHOTO',
+    mode: LibraryMode,
     private readonly onDispose: () => void,
   ) {
     this.#keys = createEagleQueryKeys(ownerId, mode);

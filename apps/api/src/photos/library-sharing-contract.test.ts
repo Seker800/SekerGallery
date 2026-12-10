@@ -12,6 +12,7 @@ import { EagleUploadController } from '../eagle/eagle-upload.controller';
 import { EagleVectorController } from '../eagle/eagle-vector.controller';
 import { EagleTaskCenterController } from '../eagle/eagle-task-center.controller';
 import { EagleProcessingController } from '../eagle/eagle-processing.controller';
+import { WorksLibraryModule, TemporaryLibraryModule } from '../eagle/additional-libraries.module';
 import { EagleModule } from '../eagle/eagle.module';
 import { libraryProviders } from '../eagle/library-capabilities';
 import { EagleMaintenanceService } from '../eagle/eagle-maintenance.service';
@@ -63,14 +64,16 @@ for (const [material, photo] of pairs) {
     assert.ok(routes > 0, 'contract must exercise real routes');
   });
 }
-test('both registered modules bind the same common providers with separate immutable modes', () => {
+test('all registered modules bind the same common providers with separate immutable modes', () => {
   for (const [module, mode] of [
     [EagleModule, 'MATERIAL'],
     [PhotoLibraryModule, 'PHOTO'],
+    [WorksLibraryModule, 'WORKS'],
+    [TemporaryLibraryModule, 'TEMPORARY'],
   ] as const) {
     const providers = Reflect.getMetadata(MODULE_METADATA.PROVIDERS, module) as any[];
     for (const provider of libraryProviders('MATERIAL')) {
-      if (mode === 'PHOTO' && provider === EagleMaintenanceService) continue;
+      if (mode !== 'MATERIAL' && provider === EagleMaintenanceService) continue;
       const token =
         typeof provider === 'function' ? provider : (provider as { provide: unknown }).provide;
       const matches = providers.filter(
@@ -84,3 +87,29 @@ test('both registered modules bind the same common providers with separate immut
     );
   }
 });
+
+for (const [module, mode, route] of [
+  [WorksLibraryModule, 'WORKS', 'works'],
+  [TemporaryLibraryModule, 'TEMPORARY', 'temporary'],
+] as const) {
+  test(`${mode} binds its routes to shared handlers and an immutable scope`, () => {
+    const registered = Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, module) as Array<
+      typeof EagleController
+    >;
+    const controller = registered.find(
+      (entry) => Reflect.getMetadata(PATH_METADATA, entry) === route,
+    );
+    assert.ok(controller);
+    assert.equal(Reflect.getMetadata(LIBRARY_MODE, controller), mode);
+    for (const name of ['listAssets', 'sendAssets']) {
+      assert.equal(
+        Reflect.get(controller.prototype, name),
+        Reflect.get(EagleController.prototype, name),
+      );
+    }
+    for (const scopedController of registered) {
+      assert.equal(Reflect.getMetadata(LIBRARY_MODE, scopedController), mode);
+      assert.deepEqual(Object.getOwnPropertyNames(scopedController.prototype), ['constructor']);
+    }
+  });
+}

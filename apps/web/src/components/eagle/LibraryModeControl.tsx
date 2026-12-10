@@ -1,3 +1,5 @@
+import { libraryLabel } from '../../lib/library-labels';
+import { LIBRARY_MODES } from '@sekereagle/library-core';
 import { IconPhoto, IconLayoutGrid } from '@tabler/icons-react';
 import { useCompactLayout } from '../../hooks/useCompactLayout';
 import type { LibraryMode } from '../../lib/library-api-scope';
@@ -13,25 +15,26 @@ export function LibraryModeControl({
   const compact = useCompactLayout();
   return (
     <nav aria-label={t('图库模式')} className={compact ? styles.phoneSwitcher : styles.switcher}>
-      {(compact ? (['PHOTO', 'MATERIAL'] as const) : (['MATERIAL', 'PHOTO'] as const)).map(
-        (mode) => (
-          <button
-            key={mode}
-            type="button"
-            className={styles.option}
-            aria-pressed={value === mode}
-            onClick={() => onChange(mode)}
-          >
-            {compact &&
-              (mode === 'PHOTO' ? (
-                <IconPhoto size={18} stroke={1.7} />
-              ) : (
-                <IconLayoutGrid size={18} stroke={1.7} />
-              ))}
-            <span>{mode === 'PHOTO' ? t('照片') : t('素材')}</span>
-          </button>
-        ),
-      )}
+      {(compact
+        ? (['PHOTO', ...LIBRARY_MODES.filter((mode) => mode !== 'PHOTO')] as const)
+        : LIBRARY_MODES
+      ).map((mode) => (
+        <button
+          key={mode}
+          type="button"
+          className={styles.option}
+          aria-pressed={value === mode}
+          onClick={() => onChange(mode)}
+        >
+          {compact &&
+            (mode === 'PHOTO' ? (
+              <IconPhoto size={18} stroke={1.7} />
+            ) : (
+              <IconLayoutGrid size={18} stroke={1.7} />
+            ))}
+          <span>{libraryLabel(mode)}</span>
+        </button>
+      ))}
     </nav>
   );
 }

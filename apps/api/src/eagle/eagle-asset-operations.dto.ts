@@ -1,3 +1,4 @@
+import { LIBRARY_MODES, type LibraryMode } from '@sekereagle/library-core';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsOptional, IsArray, IsIn, IsUUID, IsInt, Min, IsString } from 'class-validator';
@@ -6,6 +7,10 @@ import {
   type DirectAssetOperationKind,
 } from '@sekereagle/library-core';
 export class EnqueueAssetOperationDto {
+  @ApiProperty({ required: false, enum: LIBRARY_MODES })
+  @IsOptional()
+  @IsIn(LIBRARY_MODES)
+  targetMode?: LibraryMode;
   @ApiProperty() @IsUUID('4') operationId!: string;
   @ApiProperty({ enum: [...DIRECT_ASSET_OPERATION_KINDS] })
   @IsIn(DIRECT_ASSET_OPERATION_KINDS)

@@ -1,3 +1,4 @@
+import { defaultLibraryTransferTarget, LIBRARY_MODES } from '@sekereagle/library-core';
 import { runTransferWork, transferCopyBudget } from './eagle-transfer-work';
 import { readMediaProcessingFacts } from './media-processing-facts';
 import {
@@ -56,7 +57,7 @@ export interface LibraryTransferResult {
   assets: Array<{ sourceId: string; assetId: string }>;
 }
 export interface TransferRequest {
-  input: SendEagleAssetsDto;
+  input: SendEagleAssetsDto & { targetMode?: LibraryMode };
   expected?: ReadonlyMap<string, { mediaRevision: number; rowVersion: number }>;
   guard?: {
     beforePublish: (tx: Prisma.TransactionClient) => Promise<void>;
@@ -109,9 +110,16 @@ export class EagleLibraryTransferService {
     }
     throw new ConflictException('无法创建目标私密标签，请调整标签名称后重试。');
   }
-  private checkOperation(operation: EagleLibraryTransfer, ownerId: string, ids: string[]) {
+  private checkOperation(
+    operation: EagleLibraryTransfer,
+    ownerId: string,
+    ids: string[],
+    targetMode: LibraryMode,
+  ) {
     if (operation.ownerId !== ownerId || operation.sourceMode !== this.sourceMode)
       throw new NotFoundException('发送操作不存在。');
+    if (operation.targetMode !== targetMode)
+      throw new ConflictException('操作标识与目标图库不一致。');
     if (operation.status === 'ABANDONED')
       throw new ConflictException('发送操作已过期，请重新发送。');
     if (JSON.stringify([...operation.sourceIds].sort()) !== JSON.stringify(ids))
@@ -119,7 +127,7 @@ export class EagleLibraryTransferService {
   }
   async send(
     ownerId: string,
-    input: SendEagleAssetsDto,
+    input: TransferRequest['input'],
     includePrivate: boolean,
     expected?: TransferRequest['expected'],
     guard?: TransferRequest['guard'],
@@ -193,18 +201,21 @@ export class EagleLibraryTransferService {
 
   private async prepare(
     ownerId: string,
-    input: SendEagleAssetsDto,
+    input: TransferRequest['input'],
     includePrivate: boolean,
     expected?: TransferRequest['expected'],
     guard?: TransferRequest['guard'],
   ): Promise<LibraryTransferResult | PublishTransfer> {
+    const targetMode = input.targetMode ?? defaultLibraryTransferTarget(this.sourceMode);
+    if (targetMode === this.sourceMode)
+      throw new BadRequestException('请选择另一个图库作为发送目标。');
     const ids = [...new Set(input.assetIds)].sort();
     if (!ids.length) throw new BadRequestException('请选择图片。');
     let operation = await this.prisma.eagleLibraryTransfer.findUnique({
       where: { id: input.operationId, ownerId, sourceMode: this.sourceMode },
     });
     if (operation) {
-      this.checkOperation(operation, ownerId, ids);
+      this.checkOperation(operation, ownerId, ids, targetMode);
       if (operation.status === 'COMPLETED')
         return operation.result as unknown as LibraryTransferResult;
     }
@@ -237,7 +248,6 @@ export class EagleLibraryTransferService {
       throw new BadRequestException('请选择图片；配对实况视频会自动随照片发送。');
     if (selected.some((row) => row.lifecycleStatus !== 'READY'))
       throw new ConflictException('请等待图片处理完成后发送。');
-    const targetMode = this.sourceMode === 'PHOTO' ? 'MATERIAL' : 'PHOTO';
     if (!operation) {
       const motions = await resolveLivePhotoMotions(
         this.prisma,
@@ -330,7 +340,7 @@ export class EagleLibraryTransferService {
         if (!operation) throw new NotFoundException('发送操作不存在。');
       }
 
-      this.checkOperation(operation, ownerId, ids);
+      this.checkOperation(operation, ownerId, ids, targetMode);
       if (operation.status === 'COMPLETED')
         return operation.result as unknown as LibraryTransferResult;
     }
@@ -401,7 +411,7 @@ export class EagleLibraryTransferService {
         const active = await this.prisma.eagleLibraryTransfer.findUniqueOrThrow({
           where: { id: operation.id, ownerId, sourceMode: this.sourceMode },
         });
-        this.checkOperation(active, ownerId, ids);
+        this.checkOperation(active, ownerId, ids, targetMode);
         await runTransferWork(objects, async (object) =>
           transferCopyBudget.run(async () => {
             await this.storage.copyObject(object.sourceKey, object.targetKey);
@@ -419,13 +429,12 @@ export class EagleLibraryTransferService {
       const currentOperation = await tx.eagleLibraryTransfer.findUniqueOrThrow({
         where: { id: operation.id, ownerId, sourceMode: this.sourceMode },
       });
-      this.checkOperation(currentOperation, ownerId, ids);
+      this.checkOperation(currentOperation, ownerId, ids, targetMode);
       if (currentOperation.status === 'COMPLETED')
         return currentOperation.result as unknown as LibraryTransferResult;
       // Match tag mutation lock order before taking asset row locks.
       if (!context.privacyLocked) {
-        for (const mode of ['MATERIAL', 'PHOTO'] as const)
-          await lockOwnerPrivacyProjection(tx, ownerId, mode);
+        for (const mode of LIBRARY_MODES) await lockOwnerPrivacyProjection(tx, ownerId, mode);
         context.privacyLocked = true;
       }
       const sourceIds = items.map((item) => item.sourceId).sort();

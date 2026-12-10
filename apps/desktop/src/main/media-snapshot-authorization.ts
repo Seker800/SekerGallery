@@ -1,3 +1,4 @@
+import { LIBRARY_MODES, LIBRARY_ROUTE, libraryModeForRoute } from '@sekereagle/library-core';
 import type { AuthenticatedIdentity } from './authenticated-owner';
 import type { DesktopMediaIdentity } from '../shared/media-identity';
 import { isLibraryReadPath, type LibraryReadResponse } from '../shared/library-read';
@@ -12,7 +13,10 @@ type Projection = {
 type CachedFile = { logicalBytes: number; contentType: string };
 const UUID_BODY = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const UUID = new RegExp(`^${UUID_BODY}$`, 'iu');
-const PYRAMID_READ = new RegExp(`^/api/(eagle|photos)/assets/(${UUID_BODY})/pyramid$`, 'i');
+const PYRAMID_READ = new RegExp(
+  `^/api/(${Object.values(LIBRARY_ROUTE).join('|')})/assets/(${UUID_BODY})/pyramid$`,
+  'i',
+);
 const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -136,8 +140,9 @@ export class MediaSnapshotAuthorization {
       this.reset();
       return;
     }
-    for (const mode of ['MATERIAL', 'PHOTO']) {
+    for (const mode of LIBRARY_MODES) {
       const scope = record(scopes?.[mode]);
+      if (!scope && (mode === 'WORKS' || mode === 'TEMPORARY')) continue;
       for (const kind of ['ASSETS', 'LABELS', 'PEOPLE']) {
         if (typeof scope?.[kind] !== 'string') {
           this.reset();
@@ -165,7 +170,7 @@ export class MediaSnapshotAuthorization {
       this.reset();
       return;
     }
-    const mode = match[1]!.toLowerCase() === 'photos' ? 'PHOTO' : 'MATERIAL';
+    const mode = libraryModeForRoute(match[1]!.toLowerCase())!;
     const assetId = match[2]!.toLowerCase();
     const body = record(value);
     const id = typeof body?.id === 'string' && UUID.test(body.id) ? body.id.toLowerCase() : null;
@@ -199,7 +204,8 @@ export class MediaSnapshotAuthorization {
     identity: AuthenticatedIdentity,
     sequence: number,
   ): void {
-    const mode = path.startsWith('/api/photos/') ? 'PHOTO' : 'MATERIAL';
+    const mode = libraryModeForRoute(path.split('/')[2]?.toLowerCase() ?? '');
+    if (!mode) return;
     const body = record(value);
     if (!body) {
       this.reset();

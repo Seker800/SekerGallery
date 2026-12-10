@@ -1,3 +1,4 @@
+import { isLibraryMode } from '@sekereagle/library-core';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -73,7 +74,7 @@ test('every shared provider has exactly one capability owner and explicit mode e
   assert.equal(new Set(tables).size, tables.length, 'each durable table has one capability owner');
   for (const entry of capabilities) {
     assert.ok(entry.modes.length);
-    assert.ok(entry.modes.every((mode: string) => mode === 'MATERIAL' || mode === 'PHOTO'));
+    assert.ok(entry.modes.every(isLibraryMode));
     assert.ok(entry.providers.length);
   }
 });

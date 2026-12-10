@@ -9,6 +9,8 @@ datasource db {
 enum LibraryMode {
   MATERIAL
   PHOTO
+  WORKS
+  TEMPORARY
 }
 
 enum UserRole {
@@ -200,6 +202,7 @@ model EagleLibraryTransfer {
 }
 
 model EagleAssetOperation {
+  targetMode LibraryMode?
   id String @id
   ownerId String
   libraryMode LibraryMode

@@ -92,3 +92,23 @@ test('date navigation validates boundaries and bounds expensive offsets', async 
     [],
   );
 });
+
+test('a queued send accepts only declared destination modes and never a client owner', async () => {
+  const { EnqueueAssetOperationDto } = await import('./eagle-asset-operations.dto');
+  const input = { kind: 'SEND', operationId: createAssetIds(2)[1], assetIds: createAssetIds(1) };
+  const options = { whitelist: true, forbidNonWhitelisted: true };
+  for (const targetMode of ['WORKS', 'TEMPORARY']) {
+    assert.deepEqual(
+      await validate(Object.assign(new EnqueueAssetOperationDto(), input, { targetMode }), options),
+      [],
+    );
+  }
+  const errors = await validate(
+    Object.assign(new EnqueueAssetOperationDto(), input, {
+      targetMode: 'ALL',
+      ownerId: 'foreign',
+    }),
+    options,
+  );
+  assert.deepEqual(errors.map(({ property }) => property).sort(), ['ownerId', 'targetMode']);
+});

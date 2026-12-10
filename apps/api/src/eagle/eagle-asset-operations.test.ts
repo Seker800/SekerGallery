@@ -418,6 +418,7 @@ test('operation result receipts reject foreign, wrong-mode and locked private op
         ownerId: true,
         kind: true,
         libraryMode: true,
+        targetMode: true,
         undoOfId: true,
         updatedAt: true,
         inputIds: true,

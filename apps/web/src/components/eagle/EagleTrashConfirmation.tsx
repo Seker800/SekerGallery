@@ -1,3 +1,5 @@
+import type { LibraryMode } from '@sekereagle/library-core';
+import { libraryLabel } from '../../lib/library-labels';
 import { EagleConfirmationDialog } from './EagleConfirmationDialog';
 import { t } from '../../i18n';
 import styles from './EagleTrashConfirmation.module.css';
@@ -6,7 +8,7 @@ export function EagleTrashConfirmation({
   onClose,
   onConfirm,
 }: {
-  mode: 'MATERIAL' | 'PHOTO';
+  mode: LibraryMode;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -15,7 +17,13 @@ export function EagleTrashConfirmation({
       title={t('确认清空回收站')}
       description={
         <>
-          <p>{mode === 'PHOTO' ? t('照片库') : t('素材库')}</p>
+          <p>
+            {mode === 'PHOTO'
+              ? t('照片库')
+              : mode === 'MATERIAL'
+                ? t('素材库')
+                : libraryLabel(mode)}
+          </p>
           <p>{t('将永久删除当前图库回收站中的全部项目，包括尚未加载的项目。此操作无法撤销。')}</p>
         </>
       }

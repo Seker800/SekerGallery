@@ -16,7 +16,7 @@ describe('account cache maintenance across modes', () => {
     await engine?.close();
     if (root) await rm(root, { recursive: true, force: true });
   });
-  it('aggregates both modes and clears only the authenticated account', async () => {
+  it('aggregates all libraries and clears only the authenticated account', async () => {
     root = await mkdtemp(path.join(os.tmpdir(), 'sekereagle-account-cache-'));
     engine = new CacheEngine({ cacheRoot: root, limitBytes: 1024 ** 2, enforceDiskSafety: false });
     await engine.initialize();
@@ -56,14 +56,14 @@ describe('account cache maintenance across modes', () => {
       savedBytes: 6,
     }));
     expect(await readAccountCacheStats(engine, namespaces, requestStats)).toMatchObject({
-      entryCount: 2,
-      logicalBytes: 6,
-      requests: { revalidatedHitCount: 4, missCount: 2, savedBytes: 12 },
+      entryCount: 4,
+      logicalBytes: 12,
+      requests: { revalidatedHitCount: 8, missCount: 4, savedBytes: 24 },
     });
     expect(
       await removeAccountCache(engine, namespaces, '00000000-0000-4000-8000-000000000001'),
-    ).toEqual({ deleted: 2, deferred: 0 });
+    ).toEqual({ deleted: 4, deferred: 0 });
     expect(await removeAccountCache(engine, namespaces)).toEqual({ deleted: 0, deferred: 0 });
-    expect(engine.getStats().entryCount).toBe(2);
+    expect(engine.getStats().entryCount).toBe(4);
   });
 });

@@ -1,3 +1,4 @@
+import { LIBRARY_MODES } from '@sekereagle/library-core';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ASSET_OPERATION_KINDS,
@@ -17,7 +18,9 @@ export class EagleOperationSummaryResponseDto implements AssetOperationSummary {
   @ApiPropertyOptional() privacyChanged?: boolean;
   @ApiProperty() id!: string;
   @ApiProperty({ enum: [...ASSET_OPERATION_KINDS] }) kind!: AssetOperationSummary['kind'];
-  @ApiProperty({ enum: ['MATERIAL', 'PHOTO'] }) libraryMode!: AssetOperationSummary['libraryMode'];
+  @ApiProperty({ enum: LIBRARY_MODES, required: false })
+  targetMode?: AssetOperationSummary['targetMode'];
+  @ApiProperty({ enum: LIBRARY_MODES }) libraryMode!: AssetOperationSummary['libraryMode'];
   @ApiProperty() total!: number;
   @ApiProperty() completed!: number;
   @ApiPropertyOptional() skipped?: number;

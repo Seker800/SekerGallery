@@ -1,3 +1,4 @@
+import type { LibraryMode } from '@prisma/client';
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { EAGLE_FILTER_QUERY_VERSION, readEagleSemanticIntent } from '@sekereagle/eagle-filter-core';
@@ -32,7 +33,7 @@ export type VisibleAssetVariant = 'live' | 'trash' | 'media' | 'frozen-task';
  */
 export function visibleAssetWhere(
   ownerId: string,
-  libraryMode: 'MATERIAL' | 'PHOTO',
+  libraryMode: LibraryMode,
   includePrivate: boolean,
   variant: VisibleAssetVariant = 'live',
 ): Prisma.EagleAssetWhereInput {
