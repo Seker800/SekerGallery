@@ -1,12 +1,9 @@
 .switcher {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   width: 100%;
   min-width: 0;
   gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--eagle-line);
-  border-radius: var(--ui-radius-control);
-  background: var(--eagle-bg);
 }
 .switcher > .option,
 .phoneSwitcher > .option {
@@ -15,7 +12,7 @@
   min-width: 0;
   min-height: 28px;
   justify-content: center;
-  padding: 3px 12px;
+  padding: 3px 6px;
   border: 0;
   border-radius: 5px;
   background: transparent;
