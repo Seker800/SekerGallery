@@ -40,7 +40,10 @@ test('rejects a second thumbnail renderer even when imported with an alias', () 
           'import { EagleAssetThumbnail as ThumbnailAlias }',
         )
         .replaceAll('<EagleAssetThumbnail', '<ThumbnailAlias')
-        .replace('<ThumbnailAlias', '<ThumbnailAlias />\n<ThumbnailAlias'),
+        .replace(
+          /<ThumbnailAlias\b[\s\S]*?\/>/,
+          (thumbnail) => `<><ThumbnailAlias />${thumbnail}</>`,
+        ),
     'shared-composition',
   );
 });
@@ -50,7 +53,7 @@ test('rejects mode-conditional generic rendering', () => {
     (s) =>
       s.replace(
         /<EagleAssetThumbnail\b[\s\S]*?\/>/,
-        (thumbnail) => `{libraryMode === 'PHOTO' && ${thumbnail}}`,
+        (thumbnail) => `<>{libraryMode === 'PHOTO' && ${thumbnail}}</>`,
       ),
     'shared-composition',
   );
@@ -119,10 +122,7 @@ test('rejects a missing card target instead of silently skipping the card gate',
 test('reports shared-card violations against the extracted card, not the page', () => {
   const sources = new Map(baseline);
   const source = sources.get(card);
-  const mutated = source.replace(
-    "className={`${styles.assetCard} ${selected ? styles.assetCardSelected : ''}`}",
-    "data-mode={libraryMode}\n      className={`${styles.assetCard} ${selected ? styles.assetCardSelected : ''}`}",
-  );
+  const mutated = source.replace('data-asset-id={asset.id}', 'data-mode={libraryMode} $&');
   assert.notEqual(mutated, source, 'mutation must change the fixture');
   sources.set(card, mutated);
   const errors = checkLibrarySharing(sources);
@@ -230,7 +230,7 @@ test('rejects generic rendering guarded by mode aliases and alias chains', () =>
           .replace('  return (\n    <button', `  ${declarations}\n  return (\n    <button`)
           .replace(
             /<EagleAssetThumbnail\b[\s\S]*?\/>/,
-            (thumbnail) => `{photoFlag && ${thumbnail}}`,
+            (thumbnail) => `<>{photoFlag && ${thumbnail}}</>`,
           ),
       'shared-composition',
     );
