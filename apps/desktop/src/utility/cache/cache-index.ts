@@ -3,6 +3,13 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite';
 export type CacheKind = 'RENDITION' | 'TILE';
 export type CacheSegment = 'PROBATION' | 'PROTECTED';
 
+export interface CacheAccessMetrics {
+  namespaceId: string;
+  hitCount: number;
+  missCount: number;
+  savedBytes: number;
+}
+
 export interface ReadyCacheEntry {
   namespaceId: string;
   assetId: string;
@@ -47,6 +54,7 @@ export class CacheIndex {
   private readonly statsUpsertStatement: StatementSync;
   private readonly findReadyStatement: StatementSync;
   private readonly recordAccessStatement: StatementSync;
+  private readonly recordMetricsStatement: StatementSync;
   private closed = false;
 
   constructor(databasePath: string) {
@@ -180,6 +188,16 @@ export class CacheIndex {
            SELECT 1 FROM cache_tombstones WHERE key_hash = entries.key_hash
          )`,
     );
+    this.recordMetricsStatement = this.database.prepare(
+      `INSERT INTO cache_stats(
+         namespace_id, entry_count, logical_bytes, allocated_bytes,
+         hit_count, miss_count, saved_bytes
+       ) VALUES (?, 0, 0, 0, ?, ?, ?)
+       ON CONFLICT(namespace_id) DO UPDATE SET
+         hit_count = hit_count + excluded.hit_count,
+         miss_count = miss_count + excluded.miss_count,
+         saved_bytes = saved_bytes + excluded.saved_bytes`,
+    );
     this.recordAccessStatement = this.database.prepare(
       `UPDATE cache_access
        SET access_count = access_count + ?, last_access_at = ?, segment = 'PROTECTED'
@@ -269,7 +287,10 @@ export class CacheIndex {
     };
   }
 
-  recordAccesses(accesses: ReadonlyArray<{ keyHash: Buffer; at: number }>): void {
+  recordAccesses(
+    accesses: ReadonlyArray<{ keyHash: Buffer; at: number }>,
+    metrics: readonly CacheAccessMetrics[] = [],
+  ): void {
     const grouped = new Map<string, { keyHash: Buffer; count: number; at: number }>();
     for (const access of accesses) {
       assertHash(access.keyHash);
@@ -283,41 +304,23 @@ export class CacheIndex {
         grouped.set(id, { keyHash: access.keyHash, count: 1, at: access.at });
       }
     }
-    if (!grouped.size) return;
+    if (!grouped.size && !metrics.length) return;
 
     this.transaction(() => {
       for (const access of grouped.values()) {
         this.recordAccessStatement.run(access.count, access.at, access.keyHash);
       }
-    });
-  }
-
-  recordMetrics(
-    metrics: ReadonlyArray<{
-      namespaceId: string;
-      hitCount: number;
-      missCount: number;
-      savedBytes: number;
-    }>,
-  ): void {
-    if (!metrics.length) return;
-    const update = this.database.prepare(
-      `INSERT INTO cache_stats(
-         namespace_id, entry_count, logical_bytes, allocated_bytes,
-         hit_count, miss_count, saved_bytes
-       ) VALUES (?, 0, 0, 0, ?, ?, ?)
-       ON CONFLICT(namespace_id) DO UPDATE SET
-         hit_count = hit_count + excluded.hit_count,
-         miss_count = miss_count + excluded.miss_count,
-         saved_bytes = saved_bytes + excluded.saved_bytes`,
-    );
-    this.transaction(() => {
       for (const metric of metrics) {
         assertNamespace(metric.namespaceId);
         assertByteSize(metric.hitCount);
         assertByteSize(metric.missCount);
         assertByteSize(metric.savedBytes);
-        update.run(metric.namespaceId, metric.hitCount, metric.missCount, metric.savedBytes);
+        this.recordMetricsStatement.run(
+          metric.namespaceId,
+          metric.hitCount,
+          metric.missCount,
+          metric.savedBytes,
+        );
       }
     });
   }

@@ -104,11 +104,17 @@ describe('CacheIndex', () => {
       });
     }
 
-    index.recordAccesses([
+    const accesses = [
       { keyHash: hash(3), at: 10 },
       { keyHash: hash(3), at: 11 },
       { keyHash: hash(4), at: 12 },
-    ]);
+    ];
+    const metric = { namespaceId: namespaceA, hitCount: 3, missCount: 1, savedBytes: 3 };
+    expect(() => index.recordAccesses(accesses, [metric, { ...metric, hitCount: -1 }])).toThrow();
+    expect(index.findReady(hash(3))?.accessCount).toBe(0);
+    expect(index.getStats(namespaceA).hitCount).toBe(0);
+    index.recordAccesses(accesses, [metric]);
+    expect(index.getStats(namespaceA)).toMatchObject({ hitCount: 3, missCount: 1, savedBytes: 3 });
 
     expect(index.findReady(hash(3))).toMatchObject({
       segment: 'PROTECTED',
@@ -120,6 +126,14 @@ describe('CacheIndex', () => {
       accessCount: 1,
       lastAccessAt: 12,
     });
+  });
+
+  it('persists misses without any successful cache reads', () => {
+    index.recordAccesses(
+      [],
+      [{ namespaceId: namespaceA, hitCount: 0, missCount: 2, savedBytes: 0 }],
+    );
+    expect(index.getStats(namespaceA)).toMatchObject({ hitCount: 0, missCount: 2 });
   });
 
   it('selects globally oldest bounded eviction candidates', () => {

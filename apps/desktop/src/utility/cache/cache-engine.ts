@@ -4,7 +4,12 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { CacheIndex, type CacheKind, type ReadyCacheEntry } from './cache-index';
+import {
+  CacheIndex,
+  type CacheAccessMetrics,
+  type CacheKind,
+  type ReadyCacheEntry,
+} from './cache-index';
 import { CacheStore, type PendingCacheFile } from './cache-store';
 
 interface ActiveWrite {
@@ -27,11 +32,8 @@ export class CacheEngine {
   private readonly readLeases = new Map<string, string>();
   private readonly activeReadCounts = new Map<string, number>();
   private readonly deferredDeletes = new Map<string, Buffer>();
-  private pendingAccesses: Array<{ keyHash: Buffer; at: number }> = [];
-  private readonly pendingMetrics = new Map<
-    string,
-    { namespaceId: string; hitCount: number; missCount: number; savedBytes: number }
-  >();
+  private readonly pendingAccesses: Array<{ keyHash: Buffer; at: number }> = [];
+  private readonly pendingMetrics = new Map<string, CacheAccessMetrics>();
   private accessTimer: NodeJS.Timeout | null = null;
   private closed = false;
 
@@ -230,16 +232,11 @@ export class CacheEngine {
 
   flushAccesses(): void {
     if (this.closed) return;
-    if (this.pendingAccesses.length) {
-      const batch = this.pendingAccesses;
-      this.pendingAccesses = [];
-      this.index.recordAccesses(batch);
-    }
-    if (this.pendingMetrics.size) {
-      const metrics = [...this.pendingMetrics.values()];
-      this.pendingMetrics.clear();
-      this.index.recordMetrics(metrics);
-    }
+    if (!this.pendingAccesses.length && !this.pendingMetrics.size) return;
+    // Only discard the batch after both access and namespace counters commit.
+    this.index.recordAccesses(this.pendingAccesses, [...this.pendingMetrics.values()]);
+    this.pendingAccesses.length = 0;
+    this.pendingMetrics.clear();
   }
 
   pendingAccessCount(): number {
