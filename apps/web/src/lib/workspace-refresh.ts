@@ -1,20 +1,9 @@
-import { LIBRARY_MODES, type LibraryMode } from '@sekereagle/library-core';
+import type { LibraryMode, WorkspaceChanges, WorkspaceChangeKind } from '@sekereagle/library-core';
 import { hashKey, type QueryClient, type Query } from '@tanstack/react-query';
-import {
-  WORKSPACE_CHANGE_KINDS,
-  type WorkspaceChanges,
-  type WorkspaceChangeKind,
-} from '@sekereagle/library-core';
 import { request } from './api-client';
 import { ApiError } from './api-error';
 import { retryRefreshDelay } from './refresh-policy';
-import {
-  eagleAssetListFilters,
-  eagleQuerySection,
-  isEagleAssetListShape,
-  isEagleQuery,
-  isEagleTaskCenterKey,
-} from './eagle-query-key-shape';
+import { commandRefreshKinds, workspaceRefreshFilter } from './workspace-refresh-policy';
 
 export const workspaceRefreshKey = (ownerId: string, includePrivate: boolean) =>
   ['workspace-changes', ownerId, includePrivate] as const;
@@ -31,26 +20,7 @@ export function publishWorkspaceCommandCompletion(
   mode: LibraryMode,
   commandType: string,
 ) {
-  const recommendations =
-    commandType.startsWith('VECTOR_') ||
-    [
-      'ASSET_TAGS',
-      'ASSET_TAGS_REPLACE',
-      'TAG_UPDATE',
-      'TAG_DELETE',
-      'TAG_GROUP_DELETE',
-      'PRIVACY_SETTINGS',
-    ].includes(commandType);
-  const tasks =
-    commandType.startsWith('PROCESSING_') ||
-    commandType.startsWith('VECTOR_') ||
-    commandType.startsWith('TASK_FAMILY_') ||
-    commandType === 'BATCH_EDIT_RENDER' ||
-    commandType === 'PHOTO_PEOPLE_SCAN';
-  const kinds: WorkspaceChangeKind[] = [
-    ...(recommendations ? ['RECOMMENDATIONS' as const] : []),
-    ...(tasks ? ['TASKS' as const] : []),
-  ];
+  const kinds = commandRefreshKinds(commandType);
   if (!kinds.length) return;
   for (const [key] of client.getQueriesData({ queryKey: ['workspace-changes', ownerId] })) {
     client.setQueryData<WorkspaceRefreshObservation>(key, (current) => {
@@ -82,46 +52,6 @@ export function awaitWorkspaceRefreshBaseline(
     .get(client)
     ?.get(JSON.stringify([ownerId, includePrivate]))
     ?.waitForBaseline(queryKey, signal);
-}
-
-const resources: Record<WorkspaceChangeKind, readonly string[]> = {
-  ASSETS: [
-    'assets',
-    'asset-detail',
-    'statistics',
-    'timeline',
-    'photography-facets',
-    'duplicates',
-    'stack-asset',
-  ],
-  LABELS: ['manual-tags', 'manual-tag-groups', 'ai-tags'],
-  PEOPLE: ['people', 'people-summary', 'people-merge-targets', 'person-review', 'person-faces'],
-  MAP: ['map', 'map-photos'],
-  FOLDERS: ['smart-folders'],
-  RECOMMENDATIONS: ['vector-summary'],
-  OPERATIONS: ['operations'],
-  TASKS: ['processing', 'vector-processing'],
-  SETTINGS: ['processing', 'vector-processing'],
-  AGENT: ['agent'],
-};
-function affected(
-  query: Query,
-  ownerId: string,
-  mode: string,
-  kinds: ReadonlySet<WorkspaceChangeKind>,
-) {
-  const key = query.queryKey;
-  if (isEagleTaskCenterKey(key, ownerId, mode))
-    return kinds.has('TASKS') || kinds.has('SETTINGS') || kinds.has('AGENT');
-  if (!isEagleQuery(key, ownerId, mode)) return false;
-  const section = eagleQuerySection(key);
-  if (!section) return false;
-  if ([...kinds].some((kind) => resources[kind].includes(section))) return true;
-  return (
-    kinds.has('FOLDERS') &&
-    isEagleAssetListShape(key) &&
-    Boolean(eagleAssetListFilters(key)?.smartFolderId)
-  );
 }
 
 /** One transport observer per QueryClient and authorization scope, regardless of mode/components. */
@@ -228,24 +158,12 @@ export function acquireWorkspaceRefresh(
         unavailable: false,
       }));
       finishInitial();
-      for (const mode of LIBRARY_MODES) {
-        const kinds = new Set(
-          WORKSPACE_CHANGE_KINDS.filter(
-            (kind) =>
-              !previous ||
-              previous.epoch !== next.epoch ||
-              previous.scopes[mode]?.[kind] !== next.scopes[mode]?.[kind],
-          ),
-        );
-        if (previous && JSON.stringify(previous.health) !== JSON.stringify(next.health))
-          kinds.add('TASKS');
-        if (kinds.size)
-          for (const query of client.getQueryCache().getAll())
-            if (
-              affected(query, ownerId, mode, kinds) &&
-              (previous || !startsAfterBaseline.has(query.queryHash))
-            )
-              reconcile(query);
+      const affected = workspaceRefreshFilter(ownerId, previous, next);
+      if (affected) {
+        for (const query of client.getQueryCache().getAll()) {
+          if (affected(query.queryKey) && (previous || !startsAfterBaseline.has(query.queryHash)))
+            reconcile(query);
+        }
       }
       previous = next;
     } catch (error) {

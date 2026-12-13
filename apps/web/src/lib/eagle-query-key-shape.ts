@@ -1,4 +1,11 @@
+import { isLibraryMode } from '@sekereagle/library-core';
+
 /** Runtime query-key shape helpers shared by transport/refresh code and the key factory. */
+export function libraryQueryModeForOwner(key: readonly unknown[], ownerId: string) {
+  if (key[1] !== ownerId || (key[0] !== 'eagle' && key[0] !== 'task-center')) return null;
+  return isLibraryMode(key[2]) ? key[2] : null;
+}
+
 export function isEagleQuery(key: readonly unknown[], ownerId: string, mode: string) {
   return key[0] === 'eagle' && key[1] === ownerId && key[2] === mode;
 }

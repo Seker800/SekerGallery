@@ -1,7 +1,8 @@
 import { createEagleQueryKeys } from './eagle-query-keys';
 import { InfiniteQueryObserver, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
-import { AssetOperationRefresher, requiresPrivacyCacheClear } from './asset-operation-refresh';
+import { AssetOperationRefresher } from './asset-operation-refresh';
+import { requiresPrivacyCacheClear } from '../../lib/workspace-refresh-policy';
 import { getEagleWorkspaceCache } from './eagle-workspace-cache';
 import type { AssetOperationSummary } from '@sekereagle/library-core';
 const mocks = vi.hoisted(() => ({ results: vi.fn() }));

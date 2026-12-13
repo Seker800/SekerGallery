@@ -1,4 +1,5 @@
 import { defaultLibraryTransferTarget } from '@sekereagle/library-core';
+import { requiresPrivacyCacheClear } from '../../lib/workspace-refresh-policy';
 import { publishWorkspaceCommandCompletion } from '../../lib/workspace-refresh';
 import { getDesktopCacheBridge } from '../../lib/media-resolver';
 import { createEagleApi } from '../../lib/eagle-api';
@@ -24,42 +25,7 @@ import { createAssetOperationsApi } from '../../lib/asset-operations-api';
 import { getEagleWorkspaceCache } from './eagle-workspace-cache';
 import type { NormalizedEagleAssetPage } from './eagle-asset-entity-store';
 
-const PRIVACY_COMMAND_TYPES = new Set([
-  'ASSET_TAGS',
-  'ASSET_TAGS_REPLACE',
-  'TAG_UPDATE',
-  'TAG_DELETE',
-  'TAG_GROUP_DELETE',
-  'PRIVACY_SETTINGS',
-  'VECTOR_REVIEW',
-  'PHOTO_PERSON_PRIVACY',
-  'PHOTO_PEOPLE_MERGE',
-  'PHOTO_PEOPLE_MERGE_SELECTED',
-  'PHOTO_PEOPLE_REVIEW',
-  'PHOTO_FACE_REASSIGN',
-  'PHOTO_FACE_BATCH',
-]);
-
 type AssetListView = 'ACTIVE' | 'PRIVATE' | 'TRASH';
-
-const TAG_COMMAND_TYPES = new Set([
-  'ASSET_TAGS',
-  'ASSET_TAGS_REPLACE',
-  'TAG_UPDATE',
-  'TAG_DELETE',
-  'TAG_GROUP_DELETE',
-]);
-
-/** Only commands that can change asset visibility need the whole disk cache flushed. */
-export function requiresPrivacyCacheClear(
-  commandType: string | undefined,
-  privacyChanged: boolean | undefined,
-): boolean {
-  if (privacyChanged === true) return true;
-  return (
-    !!commandType && PRIVACY_COMMAND_TYPES.has(commandType) && !TAG_COMMAND_TYPES.has(commandType)
-  );
-}
 
 /** Only facts that can change a cached derived file invalidate the desktop cache. */
 function mediaCacheSignature(asset: {
