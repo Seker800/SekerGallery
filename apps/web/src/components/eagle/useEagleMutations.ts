@@ -1,8 +1,11 @@
 import { isAcceptedOperation, type OperationResponse } from '../../lib/accepted-operation';
 import { mergeEagleAssetFacts } from './eagle-asset-facts';
 import { getEagleWorkspaceCache } from './eagle-workspace-cache';
-import { refreshEagleAssetRelations } from './eagle-write-refresh';
-import { metadataListMembershipSensitive } from './eagle-list-dependencies';
+import {
+  refreshAssetDetails,
+  refreshChangedMembership,
+  refreshEagleAssetRelations,
+} from './eagle-write-refresh';
 import { useEnqueueAssetOperation } from './useAssetOperations';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
 import { useRef } from 'react';
@@ -18,7 +21,7 @@ import {
   type EagleSmartFolder,
 } from '../../lib/eagle-api';
 import type { MoveEagleSmartFolderInput } from './EagleSmartFolderTree';
-import { isEagleAssetDetailKey, type createEagleQueryKeys } from './eagle-query-keys';
+import type { createEagleQueryKeys } from './eagle-query-keys';
 import { moveSmartFolderInTree } from './eagle-smart-folder-order';
 
 type EagleQueryKeys = ReturnType<typeof createEagleQueryKeys>;
@@ -101,35 +104,6 @@ export function useEagleMutations(queryKeys: EagleQueryKeys, callbacks: EagleMut
     });
   };
 
-  const ratingMembershipSensitive = (filters: unknown): boolean => {
-    if (!filters || typeof filters !== 'object' || Array.isArray(filters)) return false;
-    const record = filters as Record<string, unknown>;
-    if (typeof record.smartFolderId === 'string' || record.rating !== undefined) return true;
-    const hasRatingRule = (value: unknown): boolean => {
-      if (!value || typeof value !== 'object') return false;
-      if (Array.isArray(value)) return value.some(hasRatingRule);
-      const entry = value as Record<string, unknown>;
-      return entry.field === 'RATING' || Object.values(entry).some(hasRatingRule);
-    };
-    return hasRatingRule(record.rules);
-  };
-  const inCurrentScope = (key: readonly unknown[]) =>
-    key[0] === 'eagle' && key[1] === queryKeys.root[1] && key[2] === queryKeys.root[2];
-  const ratingListPredicate = (query: { queryKey: readonly unknown[] }) =>
-    inCurrentScope(query.queryKey) &&
-    query.queryKey.length === 6 &&
-    query.queryKey[3] === 'assets' &&
-    ratingMembershipSensitive(query.queryKey[5]);
-  const ratingRefreshNeeded = () =>
-    queryClient.getQueryCache().findAll({ queryKey: queryKeys.assets }).some(ratingListPredicate);
-  const metadataListPredicate = (query: { queryKey: readonly unknown[] }) =>
-    inCurrentScope(query.queryKey) &&
-    query.queryKey.length === 6 &&
-    query.queryKey[3] === 'assets' &&
-    metadataListMembershipSensitive(query.queryKey[5]);
-  const metadataRefreshNeeded = () =>
-    queryClient.getQueryCache().findAll({ queryKey: queryKeys.assets }).some(metadataListPredicate);
-
   const patchRating = (assets: EagleAssetVersion[], rating: number | null) => {
     const ids = assets.map((asset) => asset.assetId);
     const entities = new Map(ids.map((id) => [id, assetStore.get(id)]));
@@ -198,8 +172,7 @@ export function useEagleMutations(queryKeys: EagleQueryKeys, callbacks: EagleMut
         );
       }
       void invalidate(queryKeys.smartFolders);
-      if (ratingRefreshNeeded())
-        void queryClient.invalidateQueries({ predicate: ratingListPredicate });
+      void refreshChangedMembership(queryClient, queryKeys, 'rating');
     },
   });
   const metadataMutation = useMutation({
@@ -270,19 +243,16 @@ export function useEagleMutations(queryKeys: EagleQueryKeys, callbacks: EagleMut
         if (displayName !== undefined)
           await queryClient.invalidateQueries({ queryKey: queryKeys.assets, type: 'active' });
         if (description !== undefined || sourceUrl !== undefined) {
-          const affected = new Set(versions.map(({ assetId }) => assetId));
-          const ownerId = queryKeys.root[1] ?? '';
-          const mode = String(queryKeys.root[2]);
-          await queryClient.invalidateQueries({
-            predicate: (query) =>
-              isEagleAssetDetailKey(query.queryKey, ownerId, mode) &&
-              affected.has(String(query.queryKey[4])),
-          });
+          await refreshAssetDetails(
+            queryClient,
+            queryKeys,
+            versions.map(({ assetId }) => assetId),
+          );
         }
       }
       void invalidate(queryKeys.smartFolders);
-      if (metadataRefreshNeeded())
-        await queryClient.invalidateQueries({ predicate: metadataListPredicate });
+      const refresh = refreshChangedMembership(queryClient, queryKeys, 'metadata');
+      if (refresh) await refresh;
     },
   });
   const patchManualTags = (updates: readonly { assetId: string; tagIds: string[] }[]) => {

@@ -1,3 +1,4 @@
+const RATING_FIELDS = new Set(['RATING']);
 const METADATA_FIELDS = new Set(['NAME', 'DESCRIPTION', 'SOURCE_URL']);
 const TAG_FIELDS = new Set(['MANUAL_TAGS']);
 
@@ -13,6 +14,16 @@ function filterRecord(filters: unknown): Record<string, unknown> | null {
   return filters && typeof filters === 'object' && !Array.isArray(filters)
     ? (filters as Record<string, unknown>)
     : null;
+}
+
+export function ratingListMembershipSensitive(filters: unknown): boolean {
+  const record = filterRecord(filters);
+  if (!record) return false;
+  return (
+    typeof record.smartFolderId === 'string' ||
+    record.rating !== undefined ||
+    hasRuleField(record.rules, RATING_FIELDS)
+  );
 }
 
 /** A title/description/source write can change which assets match search or a smart folder. */

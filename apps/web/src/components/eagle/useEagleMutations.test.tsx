@@ -178,8 +178,20 @@ it('refetches a rating-filtered list after a rating write', async () => {
   const client = new QueryClient();
   const keys = createEagleQueryKeys('A');
   storeAsset(client, 'a');
-  const listKey = keys.assetList('ACTIVE', { rating: 4 });
-  client.setQueryData(listKey, {});
+  const nested = { rules: { children: [{ field: 'RATING' }] } };
+  const affected = [
+    keys.assetList('ACTIVE', { rating: 4 }),
+    keys.assetList('PRIVATE', { rating: 0 }),
+    keys.assetList('ACTIVE', nested),
+    keys.assetList('ACTIVE', { smartFolderId: 'folder' }),
+  ];
+  const unaffected = [
+    keys.assetList('ACTIVE', { search: 'sunset' }),
+    keys.assetList('ACTIVE', { rules: [{ field: 'NAME' }] }),
+    createEagleQueryKeys('B').assetList('ACTIVE', nested),
+    createEagleQueryKeys('A', 'PHOTO').assetList('ACTIVE', nested),
+  ];
+  for (const key of [...affected, ...unaffected]) client.setQueryData(key, {});
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => json({ ...asset('a', 2), rating: 5 })),
@@ -193,7 +205,8 @@ it('refetches a rating-filtered list after a rating write', async () => {
       rating: 5,
     });
   });
-  expect(client.getQueryState(listKey)?.isInvalidated).toBe(true);
+  for (const key of affected) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  for (const key of unaffected) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
   view.unmount();
   client.clear();
 });
