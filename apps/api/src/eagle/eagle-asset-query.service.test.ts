@@ -842,3 +842,33 @@ test('selection request bodies keep array tag and format filters', () => {
   assert.deepEqual(dto.formats, ['png']);
   assert.equal(dto.tagMatch, 'ANY');
 });
+
+for (const mode of ['MATERIAL', 'PHOTO', 'WORKS', 'TEMPORARY'] as const) {
+  test(`color coverage in ${mode} scopes both counts to the owner, library and visibility`, async () => {
+    const reads: Record<string, unknown>[] = [];
+    const count = async ({ where }: { where: Record<string, unknown> }) => {
+      reads.push(where);
+      return 0;
+    };
+    const service = new EagleService(
+      {
+        $queryRaw: async () => [],
+        eagleAsset: { findMany: async () => [], count },
+        eagleAssetColorAnalysis: { count },
+      } as never,
+      undefined,
+      mode,
+    );
+    const result = await service.listAssets('owner-A', { limit: 30, color: '#abcdef' });
+    assert.equal(result.colorCoverage?.percentage, 100);
+    assert.equal(reads.length, 2);
+    for (const where of reads) {
+      assert.equal(where.ownerId, 'owner-A');
+      assert.equal(where.libraryMode, mode);
+      const image = (where.asset ?? where) as Record<string, unknown>;
+      assert.equal(image.isPrivate, false);
+      assert.equal(image.deletedAt, null);
+    }
+    assert.equal('photoStacks' in result, mode === 'PHOTO');
+  });
+}
