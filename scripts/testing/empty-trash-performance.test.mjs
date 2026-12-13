@@ -9,6 +9,7 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import { Client } from 'pg';
 import { setTimeout, clearTimeout } from 'node:timers';
 import { assertSafeRuntimeTarget } from '../../packages/config/dist/index.js';
+import { OPERATION_EMPTY_TRASH_BATCH_SIZE as batchSize } from '../../apps/api/dist/eagle/eagle-operation-settings.js';
 import { EagleService } from '../../apps/api/dist/eagle/eagle.service.js';
 
 assertSafeRuntimeTarget({
@@ -515,12 +516,12 @@ for (const [mode, size] of [
         const result = await service.emptyTrashBatch(ownerId, false, cutoff);
         steps++;
         assert.ok(
-          result.affectedAssetCount <= 512,
+          result.affectedAssetCount <= batchSize,
           'the domain step cannot grow with the selection',
         );
         affected += result.affectedAssetCount;
         if (!result.affectedAssetCount) break;
-        assert.ok(steps <= Math.ceil(size / 512));
+        assert.ok(steps <= Math.ceil(size / batchSize));
       }
       await flushQueries();
       const captured = events;
@@ -536,6 +537,7 @@ for (const [mode, size] of [
       console.log(
         JSON.stringify({
           benchmark: 'empty-trash',
+          batchSize,
           mode,
           size,
           steps,
@@ -551,7 +553,7 @@ for (const [mode, size] of [
         }),
       );
       assert.equal(affected, size);
-      assert.equal(steps, Math.ceil(size / 512) + 1);
+      assert.equal(steps, Math.ceil(size / batchSize) + 1);
       assert.ok(maxBindings <= 32, `no selection-sized bind list; observed ${maxBindings}`);
       assert.equal(
         business.length,
