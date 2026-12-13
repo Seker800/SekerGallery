@@ -29,6 +29,11 @@ export interface CameraVideoProbe {
     codec_type?: string;
     codec_name?: string;
     codec_tag?: string;
+    codec_tag_string?: string;
+    pix_fmt?: string;
+    sample_aspect_ratio?: string;
+    profile?: string;
+    level?: number;
     sample_rate?: string;
     channels?: number;
     width?: number;
@@ -116,16 +121,62 @@ async function readCameraVideoProbe(inputPath: string): Promise<CameraVideoProbe
   );
   return JSON.parse(stdout) as CameraVideoProbe;
 }
-export async function probeCameraVideo(inputPath: string, mimeType: string) {
+export async function inspectCameraVideo(inputPath: string, mimeType: string) {
   const probe = await readCameraVideoProbe(inputPath);
   const livePhotoIdentifier = normalizeLivePhotoIdentifier(
     probe.format?.tags?.['com.apple.quicktime.content.identifier'],
   );
   return {
-    ...parseCameraVideoProbe(probe, mimeType),
-    ...(livePhotoIdentifier ? { livePhotoIdentifier } : {}),
+    probe,
+    metadata: {
+      ...parseCameraVideoProbe(probe, mimeType),
+      ...(livePhotoIdentifier ? { livePhotoIdentifier } : {}),
+    },
   };
 }
+
+export async function probeCameraVideo(inputPath: string, mimeType: string) {
+  return (await inspectCameraVideo(inputPath, mimeType)).metadata;
+}
+
+export function canRemuxCameraPlayback(probe: CameraVideoProbe) {
+  const format = probe.format?.format_name?.split(',') ?? [];
+  if (!format.includes('mp4')) return false;
+  const video =
+    probe.streams?.filter(
+      (stream) => stream.codec_type === 'video' && !stream.disposition?.attached_pic,
+    ) ?? [];
+  const audio = probe.streams?.filter((stream) => stream.codec_type === 'audio') ?? [];
+  const stream = video[0];
+  return (
+    video.length === 1 &&
+    stream?.codec_name === 'h264' &&
+    stream.codec_tag_string === 'avc1' &&
+    stream.pix_fmt === 'yuv420p' &&
+    ['Baseline', 'Constrained Baseline', 'Main', 'High'].includes(stream.profile ?? '') &&
+    (stream.level ?? Number.POSITIVE_INFINITY) <= 42 &&
+    (!stream.sample_aspect_ratio || stream.sample_aspect_ratio === '1:1') &&
+    Number.isSafeInteger(stream.width) &&
+    Number.isSafeInteger(stream.height) &&
+    (stream.width ?? 0) > 0 &&
+    (stream.height ?? 0) > 0 &&
+    (stream.width ?? 0) <= 1920 &&
+    (stream.height ?? 0) <= 1920 &&
+    (stream.width ?? 1) % 2 === 0 &&
+    (stream.height ?? 1) % 2 === 0 &&
+    Number(stream.tags?.rotate ?? 0) % 360 === 0 &&
+    !stream.side_data_list?.some(({ rotation }) => Number(rotation ?? 0) % 360 !== 0) &&
+    audio.length <= 1 &&
+    audio.every(
+      (track) =>
+        track.codec_name === 'aac' &&
+        track.profile === 'LC' &&
+        (track.channels === 1 || track.channels === 2) &&
+        ['44100', '48000'].includes(track.sample_rate ?? ''),
+    )
+  );
+}
+
 export type CameraVideoEncoder = 'libx264' | 'h264_videotoolbox' | 'h264_nvenc';
 function hasSingleEmptyAudioDescriptor(probe: CameraVideoProbe) {
   const audio = probe.streams?.filter((stream) => stream.codec_type === 'audio') ?? [];
@@ -156,13 +207,61 @@ export function cameraVideoEncodingArguments(encoder: CameraVideoEncoder = 'libx
     return ['-c:v', 'h264_nvenc', '-preset', 'p5', '-cq', '22', '-b:v', '0'];
   throw new Error('UNSUPPORTED_VIDEO_ENCODER');
 }
+const playbackMaxBytes = 1024 * 1024 * 1024;
+async function validatePlayback(outputPath: string, durationMs: number) {
+  const preview = await probeCameraVideo(outputPath, 'video/mp4');
+  if (
+    Math.abs(preview.durationMs - durationMs) > 1000 ||
+    (await stat(outputPath)).size >= playbackMaxBytes
+  ) {
+    throw new Error('视频播放副本超出处理预算，未保存不完整预览。');
+  }
+  return preview;
+}
+
 export async function transcodeCameraVideo(
   inputPath: string,
   outputPath: string,
   durationMs: number,
   encoder: CameraVideoEncoder = 'libx264',
+  sourceProbe?: CameraVideoProbe,
 ) {
-  const sourceProbe = await readCameraVideoProbe(inputPath);
+  sourceProbe ??= await readCameraVideoProbe(inputPath);
+  if (canRemuxCameraPlayback(sourceProbe) && (await stat(inputPath)).size < playbackMaxBytes) {
+    try {
+      await run(
+        process.env.FFMPEG_PATH?.trim() || 'ffmpeg',
+        [
+          '-nostdin',
+          '-v',
+          'error',
+          '-y',
+          ...CAMERA_VIDEO_INPUT_OPTIONS,
+          '-i',
+          inputPath,
+          '-map',
+          '0:V:0',
+          '-map',
+          '0:a:0?',
+          '-c',
+          'copy',
+          '-sn',
+          '-dn',
+          '-map_metadata',
+          '-1',
+          '-movflags',
+          '+faststart',
+          '-fs',
+          String(playbackMaxBytes),
+          outputPath,
+        ],
+        { env: mediaSubprocessEnvironment(), timeout: 30 * 60 * 1000, maxBuffer: 2 * 1024 * 1024 },
+      );
+      return await validatePlayback(outputPath, durationMs);
+    } catch {
+      // A compatible stream can still require normalization if remuxing fails.
+    }
+  }
   let countedPackets: number | undefined;
   if (hasSingleEmptyAudioDescriptor(sourceProbe)) {
     // Read actual packet records, never infer zero from an absent counter.
@@ -221,18 +320,12 @@ export async function transcodeCameraVideo(
       '-movflags',
       '+faststart',
       '-fs',
-      String(1024 * 1024 * 1024),
+      String(playbackMaxBytes),
       outputPath,
     ],
     { env: mediaSubprocessEnvironment(), timeout: 30 * 60 * 1000, maxBuffer: 2 * 1024 * 1024 },
   );
-  const preview = await probeCameraVideo(outputPath, 'video/mp4');
-  if (
-    Math.abs(preview.durationMs - durationMs) > 1000 ||
-    (await stat(outputPath)).size >= 1024 * 1024 * 1024
-  )
-    throw new Error('视频播放副本超出处理预算，未保存不完整预览。');
-  return preview;
+  return validatePlayback(outputPath, durationMs);
 }
 /** Load the exact deployed RAW helper and its local resources before accepting work. */
 export async function assertCameraRawRuntime(): Promise<void> {

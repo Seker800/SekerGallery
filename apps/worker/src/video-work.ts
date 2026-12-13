@@ -14,6 +14,7 @@ import {
 } from '@sekereagle/library-core';
 import {
   probeCameraVideo,
+  inspectCameraVideo,
   transcodeCameraVideo,
   CAMERA_VIDEO_INPUT_OPTIONS,
   mediaSubprocessEnvironment,
@@ -98,11 +99,11 @@ export async function renderVideoWork(
     createWriteStream(inputPath, { flags: 'wx', mode: 0o600 }),
   );
   const sha256 = hash.digest('hex');
-  const metadata = await probeCameraVideo(inputPath, work.mimeType);
+  const { metadata, probe } = await inspectCameraVideo(inputPath, work.mimeType);
   const playbackMetadata =
     work.stage === 'POSTER'
       ? null
-      : await transcodeCameraVideo(inputPath, previewPath, metadata.durationMs, encoder);
+      : await transcodeCameraVideo(inputPath, previewPath, metadata.durationMs, encoder, probe);
   if (work.stage !== 'PLAYBACK')
     await promisify(execFile)(
       process.env.FFMPEG_PATH?.trim() || 'ffmpeg',

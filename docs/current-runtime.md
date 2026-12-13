@@ -1,6 +1,6 @@
 # 现用运行状态与交接
 
-> 状态：现行 | 核验日期：2026-12-10（北京时间） | 对应提交：API、web、worker 与 Mac 0.1.10 为 `be9233f9`
+> 状态：现行 | 核验日期：2026-12-11（北京时间） | 对应提交：API 为 `be9233f9`，线上 web 为 `f87a6a5f`，nas-media 为 `be9233f9` 基础镜像叠加视频封装优化
 >
 > 本文只记录现用部署事实与接手顺序。迁移过程、容量核对与取舍见
 > [2080 NAS 迁移计划](plans/migration-2080-nas-2026-11-30.md)。设计边界见 [architecture](../architecture.md)，
@@ -16,7 +16,7 @@
 | 数据库 | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test` |
 | 对象存储 | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000` |
 | 旧栈残留 | `.146` 上旧 compose 的应用容器均已 `Exited (0)`；**旧 PostgreSQL 已于 2026-11-30 21:58 停止且 `restart=no`，数据卷 `sekereagle-nas-staging_sekereagle_postgres` 保留**，仅作回滚快照（冻结在迁移时刻），不再运行 |
-| 应用镜像 | api／operations／library-reader／share-renderer 为 `sekereagle/api:main-be9233f9`，web 为 `sekereagle/web:main-be9233f9`，nas-media 为 `sekereagle/worker:main-be9233f9-cuda`；postgres 为 `pgvector/pgvector:0.8.6-pg16`，gateway 与本地 minio 中继使用 `nginx:1.31-alpine` |
+| 应用镜像 | api／operations／library-reader／share-renderer 为 `sekereagle/api:main-be9233f9`，web 为 `sekereagle/web:sidebar-grid-aligned-20261211`（healthy，发布回退配置见 `maintenance/sidebar-grid-aligned-20261211/compose.routeA.yml.before`），nas-media 为 `sekereagle/worker:capture-remux-20261211-cuda`（容器已就绪，回退配置为 `maintenance/capture-remux-20261211/compose.media-capabilities.yml.before`）；postgres 为 `pgvector/pgvector:0.8.6-pg16`，gateway 与本地 minio 中继使用 `nginx:1.31-alpine` |
 | 容器 | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO） |
 | 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足） |
 | 备份 | 2026-12-10 生产切换前的 PostgreSQL 自定义格式备份保存在 `maintenance/codex-20261210-candidate/gallery.before.dump`，通过 `pg_restore -l` 校验。当前未恢复自动备份 |
