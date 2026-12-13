@@ -1783,6 +1783,7 @@ export const enUS = {
     'Video playback preview is not generated yet. The original is saved.',
   预览图尚未生成: 'Preview not generated yet.',
   原始文件名: 'Original Filename',
+  '无法读取原文件。请允许相册访问该文件，或从微信复制图片后粘贴，也可以先另存再导入。': 'Cannot read the original file. Allow access, copy and paste the image from WeChat, or save it locally before importing.',
   '原文件拖出失败。': 'Failed to drag original file out.',
   '运行、调度与记录': 'Run, schedule, and record',
   运行中: 'Processing',

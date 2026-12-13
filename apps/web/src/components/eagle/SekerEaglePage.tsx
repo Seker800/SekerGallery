@@ -1235,6 +1235,7 @@ export function SekerEaglePage({
     selectAsset,
     setAssetContextMenu,
     importFiles,
+    pasteEnabled: showsAssetControls && !previewAssetId && !selectionMode,
     dragLocalOriginal: (assetId) => {
       const local = localCaptures.originals.get(assetId);
       if (!local) return false;

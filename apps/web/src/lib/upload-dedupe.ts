@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { sha256 } from '@noble/hashes/sha2.js';
 import type { EagleUploadContentCheckItem } from './eagle-api';
 
@@ -43,6 +44,17 @@ export class UploadDedupeChecker {
     } catch (error) {
       // Pre-check is an optimization; never block an upload when the browser cannot hash.
       if (signal?.aborted) throw error;
+      if (
+        error instanceof DOMException &&
+        ['NotReadableError', 'NotFoundError', 'NotAllowedError', 'SecurityError'].includes(
+          error.name,
+        )
+      ) {
+        throw new Error(
+          t('无法读取原文件。请允许相册访问该文件，或从微信复制图片后粘贴，也可以先另存再导入。'),
+          { cause: error },
+        );
+      }
       return { sha256: null, exists: false, privateMatch: false };
     }
     const match = await this.#enqueue({ contentSha256: sha256, size: file.size }, signal);

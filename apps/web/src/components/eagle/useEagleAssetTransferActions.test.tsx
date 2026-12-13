@@ -24,6 +24,7 @@ function makeOptions(overrides: Record<string, unknown> = {}) {
     selectAsset: vi.fn(),
     setAssetContextMenu: vi.fn(),
     importFiles: vi.fn(),
+    pasteEnabled: true,
     ...overrides,
   };
 }
@@ -89,4 +90,54 @@ it('ignores file drags while a processing or account view is active', () => {
   act(() => result.current.handleDragEnter(event));
   expect(result.current.isDragging).toBe(false);
   expect(preventDefault).not.toHaveBeenCalled();
+});
+
+function paste(files: File[], target: EventTarget = window, itemsOnly = false) {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      files: itemsOnly ? [] : files,
+      items: files.map((file) => ({ kind: 'file', getAsFile: () => file })),
+    },
+  });
+  target.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+it('imports images once per paste, preserves files and ignores non-images', () => {
+  const options = makeOptions();
+  const { unmount } = renderHook(() => useEagleAssetTransferActions(options));
+  const png = new File(['pixels'], 'image.png', { type: 'image/png' });
+  const jpg = new File(['jpeg'], 'photo.jpg');
+  const txt = new File(['private'], 'notes.txt', { type: 'text/plain' });
+  expect(paste([txt])).toBe(false);
+  expect(paste([png, txt, jpg])).toBe(true);
+  expect(options.importFiles).toHaveBeenCalledExactlyOnceWith([png, jpg]);
+  expect(paste([png], window, true)).toBe(true);
+  expect(options.importFiles.mock.calls[1][0][0]).toBe(png);
+  unmount();
+  expect(paste([png])).toBe(false);
+});
+
+it('leaves editing, modal dialogs and private or inactive views alone', () => {
+  const options = makeOptions();
+  const { rerender } = renderHook(
+    (view: string) => useEagleAssetTransferActions(makeOptions({ ...options, libraryView: view })),
+    { initialProps: 'ACTIVE' },
+  );
+  const files = [new File(['x'], 'x.png')];
+  const input = document.createElement('input');
+  document.body.append(input);
+  try {
+    expect(paste(files, input)).toBe(false);
+    input.setAttribute('aria-modal', 'true');
+    expect(paste(files)).toBe(false);
+  } finally {
+    input.remove();
+  }
+  for (const view of ['TRASH', 'PRIVATE', 'PROCESSING', 'ACCOUNT']) {
+    rerender(view);
+    expect(paste(files)).toBe(false);
+  }
+  expect(options.importFiles).not.toHaveBeenCalled();
 });
