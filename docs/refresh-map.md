@@ -1,6 +1,6 @@
 # 前端刷新与失效地图（Refresh map）
 
-> 状态：现行 | 核验日期：2026-11-16 | 对应提交：93b5d583
+> 状态：现行 | 核验日期：2026-12-13 | 对应提交：8a8f2c90
 
 前端现在有五套刷新／失效机制。**先选机制，再写查询；不要在一个功能里混用多套。**
 共同不变量：进度更新不得重置分页、滚动位置、选择或未保存草稿。
@@ -21,9 +21,15 @@
 4. **处理页自己的任务列表**：`useEagleProcessingUpdates`。
 5. **以上都不适用的旧面板**：`useReloadableWorkspaceData`，并标注为过渡。
 
+## 工作区变更
+
+`lib/workspace-refresh-policy.ts` 集中维护变更类型与查询范围的映射、命令完成后的刷新类型和隐私清理判断。
+`lib/workspace-refresh.ts` 负责订阅、重试与执行。比较快照后，四个图库共用一次缓存筛选，无变化时跳过筛选。
+此处只统计筛选遍数，实际请求取决于命中的活跃查询。智能文件夹规则变化只影响规则和相关列表，普通列表保留原分页。
+
 ## 查询键耦合点
 
-位置解析集中在 `eagle-query-keys.ts` 的 `eagleQuerySection`、`isEagleAssetListShape` 和
+位置解析集中在 `lib/eagle-query-key-shape.ts` 的 `libraryQueryModeForOwner`、`eagleQuerySection`、`isEagleAssetListShape` 和
 `eagleAssetListFilters`；消费者不要直接读 `key[3]` 或猜 `key.length`。新增查询键必须复用
 `createEagleQueryKeys` 工厂，不要手工拼数组。
 

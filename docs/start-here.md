@@ -1,6 +1,6 @@
 # 接手入口（Start here）
 
-> 状态：现行 | 核验日期：2026-11-16 | 对应提交：93b5d583
+> 状态：现行 | 核验日期：2026-12-13 | 对应提交：b5c73933
 >
 > 这份文档只回答三个问题：现在跑什么、先读什么、第一条命令是什么。具体设计边界见
 > [architecture](architecture.md)，现用部署事实见 [current-runtime](current-runtime.md)。
@@ -30,7 +30,7 @@ SekerGallery 是**多用户、自托管**的素材与照片管理工具。每个
 | 业务 worker          | `apps/worker/src/main.ts`                          | Compose `worker`，或 Mac launchd 的 `.runtime/business-worker/releases/...`    | 领取持久媒体任务：缩略图、预览、颜色、金字塔、向量、人脸、清理             | 不改写已提交的业务事实；不提供 HTTP |
 | 计算协调器／媒体节点 | `apps/compute-coordinator/main.mjs`、`control.mjs` | `npm run start --workspace @sekereagle/compute-coordinator`                    | 计算节点登记、策略、远程媒体／人脸执行                                     | 不保存图库数据、不拥有业务表        |
 
-**不要混淆**：Compose 里的 `worker` 服务与现网 Mac launchd 的业务执行器不是同一个东西。
+**不要混淆**：现网 `nas-media`、开发 Compose 的 `worker` 与 Mac launchd 业务执行器共用代码入口，启动方式和任务范围分别核对。
 现网实际跑哪一个、镜像和 release 是什么，以 [current-runtime](current-runtime.md) 为准；
 进程职责和启停方式见 [process-map](process-map.md)。
 
@@ -64,10 +64,19 @@ npm run dev --workspace @sekereagle/web
 ## 验证
 
 ```sh
+npm run verify:changed    # 检查未提交改动和受影响的工作区
+npm run verify:changed -- --base origin/main --plan  # 预览含分支提交的验证范围
+npm run runtime:status    # 只读核对本地提交、远端 main、现网容器和 API 就绪状态
 npm run smoke:auth
 npm run smoke:eagle
 npm run ci:check          # 完整门禁：lint、typecheck、test、build、contracts、架构
 ```
+
+增量验证会包含间接依赖改动包的工作区。仅改说明文档时跳过代码检查，无法归属的代码改动走全量检查。
+去掉 `--plan` 即可执行计划。发布前仍需运行完整门禁。
+
+运行状态报告按次保存在本机，最新一份为 `.local/runtime-status/latest.json`。
+核验失败也会保存报告并返回非零退出码。命令不会推送或部署。
 
 真实数据库与 MinIO 测试用 `npm run test:library-integration`；测试范围和额外依赖见
 [testing.md](testing.md)。不要用单元测试冒充真实数据库或生产验收。
