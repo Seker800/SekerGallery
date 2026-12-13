@@ -96,3 +96,17 @@ it('passes through the private duplicate hint', async () => {
     privateMatch: true,
   });
 });
+
+it.each(['NotReadableError', 'NotFoundError', 'NotAllowedError', 'SecurityError'])(
+  'stops before upload on %s while leaving crypto failures recoverable',
+  async (name) => {
+    const batch = vi.fn();
+    const checker = new UploadDedupeChecker(batch, async () => {
+      throw new DOMException('private pathname', name);
+    });
+    await expect(checker.check(file('x.png'))).rejects.toThrow(
+      /无法读取原文件|Cannot read the original file/,
+    );
+    expect(batch).not.toHaveBeenCalled();
+  },
+);

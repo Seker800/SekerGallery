@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { pastedImages, transferFiles } from './library-image-transfer';
 import { t } from '../../i18n';
 import type { LibraryMode } from '../../lib/library-api-scope';
 import { downloadOriginalFiles, saveOriginalFile } from '../../lib/original-file-export';
@@ -25,6 +26,7 @@ export function useEagleAssetTransferActions(options: {
   getEagleAsset: (id: string) => Promise<EagleAssetListItem>;
   selectAsset: (assetId: string, gesture: EagleSelectionGesture) => void;
   setAssetContextMenu: (position: TransferContextMenu | null) => void;
+  pasteEnabled: boolean;
   importFiles: (files: File[]) => void | Promise<void>;
 }) {
   const {
@@ -39,6 +41,7 @@ export function useEagleAssetTransferActions(options: {
     selectAsset,
     setAssetContextMenu,
     importFiles,
+    pasteEnabled,
   } = options;
 
   const dragDepthRef = useRef(0);
@@ -64,6 +67,19 @@ export function useEagleAssetTransferActions(options: {
     const timer = window.setTimeout(() => setOriginalFileError(null), 6_000);
     return () => window.clearTimeout(timer);
   }, [originalFileError]);
+
+  useEffect(() => {
+    // Uploads are created in the active library, never implicitly in private or trash.
+    if (!pasteEnabled || libraryView !== 'ACTIVE') return;
+    const onPaste = (event: ClipboardEvent) => {
+      const images = pastedImages(event);
+      if (!images.length) return;
+      event.preventDefault();
+      void importFiles(images);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [importFiles, libraryView, pasteEnabled]);
 
   const desktopAssetDragBridge = useMemo(
     () => getDesktopAssetDragBridge(libraryMode),
@@ -229,12 +245,13 @@ export function useEagleAssetTransferActions(options: {
       setIsDragging(false);
       return;
     }
-    if (!isFileDrag(event) && event.dataTransfer.files.length === 0) return;
+    const files = transferFiles(event.dataTransfer);
+    if (!isFileDrag(event) && !files.length) return;
     event.preventDefault();
     importDragActiveRef.current = false;
     dragDepthRef.current = 0;
     setIsDragging(false);
-    void importFiles([...event.dataTransfer.files]);
+    if (files.length) void importFiles(files);
   };
 
   return {

@@ -1303,6 +1303,7 @@ export function SekerEaglePage({
     selectAsset,
     setAssetContextMenu,
     importFiles,
+    pasteEnabled: showsAssetControls && !previewAssetId && !selectionMode,
   });
   useEffect(() => {
     if (tagPicker) return undefined;
