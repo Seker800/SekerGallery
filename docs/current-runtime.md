@@ -8,23 +8,23 @@
 
 ## 现用状态
 
-| 项目 | 当前值 |
-| --- | --- |
-| 图库入口 | `https://yuntai.design:8181`；**OpenWrt 路由器（192.168.31.1）上的 nginx 终止 TLS** → `192.168.31.175:8181`，**不再经过 YuntaiDesign** |
-| 聊天入口 | `https://yuntai.design:5173`；同一台路由器 nginx 终止 TLS → `192.168.31.89:8080` |
-| 应用主机 | **2080nas**（192.168.31.175，i9-9900KF 8C/16T，31 GiB，1TB NVMe） |
-| 数据库 | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test` |
-| 对象存储 | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000` |
-| 旧栈残留 | `.146` 上旧 compose 的应用容器均已 `Exited (0)`；**旧 PostgreSQL 已于 2026-11-30 21:58 停止且 `restart=no`，数据卷 `sekereagle-nas-staging_sekereagle_postgres` 保留**，仅作回滚快照（冻结在迁移时刻），不再运行 |
-| 应用镜像 | api／operations／library-reader／share-renderer 为 `sekereagle/api:main-be9233f9`，web 为 `sekereagle/web:sidebar-grid-aligned-20261211`（healthy，发布回退配置见 `maintenance/sidebar-grid-aligned-20261211/compose.routeA.yml.before`），nas-media 为 `sekereagle/worker:capture-remux-20261211-cuda`（容器已就绪，回退配置为 `maintenance/capture-remux-20261211/compose.media-capabilities.yml.before`）；postgres 为 `pgvector/pgvector:0.8.6-pg16`，gateway 与本地 minio 中继使用 `nginx:1.31-alpine` |
-| 容器 | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO） |
-| 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足） |
-| 备份 | 2026-12-10 生产切换前的 PostgreSQL 自定义格式备份保存在 `maintenance/codex-20261210-candidate/gallery.before.dump`，通过 `pg_restore -l` 校验。当前未恢复自动备份 |
-| 向量服务 | **CUDA（2080 Ti，fp16，端口 11438）**；心跳 `embedding=READY`；Mac MLX 已停机并禁用开机启动，详见下文 |
-| 媒体能力 | 视频转码、人脸分析、语义搜索均已在 2080 本机恢复（2026-11-30），详见下文 |
-| 计算节点 | Mac 与 Windows 均已退出图库；计算协调器不再运行 |
-| 证书 | ZeroSSL，`CN=yuntai.design`，有效期至 2027-02-24 23:59:59 UTC（2026-11-26 起）；自动续期在 `.89` 上由 `acme-sh-syno` 执行 |
-| 计数 | 从运行检查点读取，本文不维护动态值（本次迁移基线：MATERIAL 64,973、PHOTO 58,909、合计 133,117） |
+| 项目         | 当前值                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 图库入口     | `https://yuntai.design:8181`；**OpenWrt 路由器（192.168.31.1）上的 nginx 终止 TLS** → `192.168.31.175:8181`，**不再经过 YuntaiDesign**                                                                                                                                                                                                                                                                                                                                                                      |
+| 聊天入口     | `https://yuntai.design:5173`；同一台路由器 nginx 终止 TLS → `192.168.31.89:8080`                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 应用主机     | **2080nas**（192.168.31.175，i9-9900KF 8C/16T，31 GiB，1TB NVMe）                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 数据库       | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test`                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 对象存储     | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000`                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 旧栈残留     | `.146` 上旧 compose 的应用容器均已 `Exited (0)`；**旧 PostgreSQL 已于 2026-11-30 21:58 停止且 `restart=no`，数据卷 `sekereagle-nas-staging_sekereagle_postgres` 保留**，仅作回滚快照（冻结在迁移时刻），不再运行                                                                                                                                                                                                                                                                                            |
+| 应用镜像     | api／operations／library-reader／share-renderer 为 `sekereagle/api:main-be9233f9`，web 为 `sekereagle/web:sidebar-grid-aligned-20261211`（healthy，发布回退配置见 `maintenance/sidebar-grid-aligned-20261211/compose.routeA.yml.before`），nas-media 为 `sekereagle/worker:capture-remux-20261211-cuda`（容器已就绪，回退配置为 `maintenance/capture-remux-20261211/compose.media-capabilities.yml.before`）；postgres 为 `pgvector/pgvector:0.8.6-pg16`，gateway 与本地 minio 中继使用 `nginx:1.31-alpine` |
+| 容器         | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO）                                                                                                                                                                                                                                                                                                                                                                     |
+| 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足）                                                                                                                                                                                                                                                                                                                                                                                    |
+| 备份         | 2026-12-10 生产切换前的 PostgreSQL 自定义格式备份保存在 `maintenance/codex-20261210-candidate/gallery.before.dump`，通过 `pg_restore -l` 校验。当前未恢复自动备份                                                                                                                                                                                                                                                                                                                                           |
+| 向量服务     | **CUDA（2080 Ti，fp16，端口 11438）**；心跳 `embedding=READY`；Mac MLX 已停机并禁用开机启动，详见下文                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 媒体能力     | 视频转码、人脸分析、语义搜索均已在 2080 本机恢复（2026-11-30），详见下文                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 计算节点     | Mac 与 Windows 均已退出图库；计算协调器不再运行                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 证书         | ZeroSSL，`CN=yuntai.design`，有效期至 2027-02-24 23:59:59 UTC（2026-11-26 起）；自动续期在 `.89` 上由 `acme-sh-syno` 执行                                                                                                                                                                                                                                                                                                                                                                                   |
+| 计数         | 从运行检查点读取，本文不维护动态值（本次迁移基线：MATERIAL 64,973、PHOTO 58,909、合计 133,117）                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ## 网页编辑器关闭确认移除（2026-12-06）
 
@@ -87,13 +87,13 @@
 
 进程职责与代码入口未变，仍见 [process-map](../process-map.md)：
 
-| 进程 | 入口 | 说明 |
-| --- | --- | --- |
-| API | `apps/api/src/main.ts` | HTTP 认证、查询、受理 |
-| operations | `apps/api/src/asset-operation-executor.ts` | 批量操作、上传终结、恢复、维护 |
-| library-reader | `apps/api/src/library-reader.ts` | 独立读取宿主，内部端口 3001 |
-| share-renderer | `apps/api/src/library-share-renderer.ts` | 分享图按需渲染 |
-| nas-media | `apps/worker/src/main.ts` | 本机媒体任务：缩略图、预览、成片、金字塔、颜色、探测、清除、编辑成片、视频转码、人脸分析、向量生成 |
+| 进程           | 入口                                       | 说明                                                                                               |
+| -------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| API            | `apps/api/src/main.ts`                     | HTTP 认证、查询、受理                                                                              |
+| operations     | `apps/api/src/asset-operation-executor.ts` | 批量操作、上传终结、恢复、维护                                                                     |
+| library-reader | `apps/api/src/library-reader.ts`           | 独立读取宿主，内部端口 3001                                                                        |
+| share-renderer | `apps/api/src/library-share-renderer.ts`   | 分享图按需渲染                                                                                     |
+| nas-media      | `apps/worker/src/main.ts`                  | 本机媒体任务：缩略图、预览、成片、金字塔、颜色、探测、清除、编辑成片、视频转码、人脸分析、向量生成 |
 
 ## 媒体能力恢复（2026-11-30）
 
@@ -103,7 +103,7 @@ nas-media 以 [compose.media-capabilities.yml](../../deploy/nas/compose.media-ca
 - **人脸分析**：worker 通过命名卷 `sekereagle-photo-face` 挂载 Python 3.11 + `opencv-python-headless 4.10.0.84` + `numpy 1.26.4` 到 `/opt/photo-face`（只读）；`/home/seker/photo-face/models` 只读挂载到 `/models`。模型 SHA-256：
   - `yunet.onnx` = `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`
   - `sface.onnx` = `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79`
-  心跳 `faces=true`，`jobKinds` 含 `ANALYZE_PHOTO_FACES`；单张真实照片任务已完成（0.6 秒，该照片未产生人脸记录），公开样本单张检出 1 张脸。新 PHOTO 上传会自动排人脸任务。未执行全库历史补扫：现有 13,137 条人脸记录但只有 3,529 条当前模型任务行，全库扫描会把约 5.5 万张照片重新排队，需要单独确认。
+    心跳 `faces=true`，`jobKinds` 含 `ANALYZE_PHOTO_FACES`；单张真实照片任务已完成（0.6 秒，该照片未产生人脸记录），公开样本单张检出 1 张脸。新 PHOTO 上传会自动排人脸任务。未执行全库历史补扫：现有 13,137 条人脸记录但只有 3,529 条当前模型任务行，全库扫描会把约 5.5 万张照片重新排队，需要单独确认。
 - **语义搜索**：已迁到 2080 的 CUDA 服务（见下节）；AI 打标已退役。
 
 更新 nas-media 必须同时带叠加文件：

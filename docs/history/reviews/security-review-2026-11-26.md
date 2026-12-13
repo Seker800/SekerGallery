@@ -22,17 +22,17 @@
 
 ## 一、对外攻击面（扫描器第一眼会看到什么）
 
-| 入口 | 现状 | 判断 |
-| --- | --- | --- |
-| `https://yuntai.design:8181/` | HTTPS、证书有效（ZeroSSL，至 2027-02-24）、`X-Content-Type-Options`/`X-Frame-Options`/`Referrer-Policy` 有、CSP 为 Report-Only、**无 HSTS** | 可公网访问的主入口 |
-| `POST /api/auth/login` | 仅 Origin 校验 + 口令；无 MFA、无验证码、无全局并发限制 | 最高概率入口 |
-| `GET /api/eagle/assets`、`/api/auth/me` | 匿名 401（实测） | 正常 |
-| `POST /api/security/csp-report` | 匿名 204、不落盘、无处理 | 仅可被刷流量，低 |
-| `GET /api/health`、`/api/health/ready` | 匿名 200，ready 会查 DB + S3（5 秒缓存） | 正常运维面 |
-| `GET /api/desktop/bootstrap` | 需受信 Origin，返回 `deploymentId` | 非秘密，低 |
-| `GET /api/eagle/assets/:id/content` 等媒体 | 需浏览器会话；跨 owner 404；非白名单 MIME 走 attachment | 设计正确 |
-| MinIO `9000/9001`、Postgres `5432`、reader `3001` | 未发布宿主端口；gateway 默认只绑 `127.0.0.1:8180` | 正常 |
-| `8180` 端口 | 从本机可达、TCP 可连但非 HTTP、无响应 | **需确认是否为旧入口/其他服务，能关则关** |
+| 入口                                              | 现状                                                                                                                                        | 判断                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `https://yuntai.design:8181/`                     | HTTPS、证书有效（ZeroSSL，至 2027-02-24）、`X-Content-Type-Options`/`X-Frame-Options`/`Referrer-Policy` 有、CSP 为 Report-Only、**无 HSTS** | 可公网访问的主入口                        |
+| `POST /api/auth/login`                            | 仅 Origin 校验 + 口令；无 MFA、无验证码、无全局并发限制                                                                                     | 最高概率入口                              |
+| `GET /api/eagle/assets`、`/api/auth/me`           | 匿名 401（实测）                                                                                                                            | 正常                                      |
+| `POST /api/security/csp-report`                   | 匿名 204、不落盘、无处理                                                                                                                    | 仅可被刷流量，低                          |
+| `GET /api/health`、`/api/health/ready`            | 匿名 200，ready 会查 DB + S3（5 秒缓存）                                                                                                    | 正常运维面                                |
+| `GET /api/desktop/bootstrap`                      | 需受信 Origin，返回 `deploymentId`                                                                                                          | 非秘密，低                                |
+| `GET /api/eagle/assets/:id/content` 等媒体        | 需浏览器会话；跨 owner 404；非白名单 MIME 走 attachment                                                                                     | 设计正确                                  |
+| MinIO `9000/9001`、Postgres `5432`、reader `3001` | 未发布宿主端口；gateway 默认只绑 `127.0.0.1:8180`                                                                                           | 正常                                      |
+| `8180` 端口                                       | 从本机可达、TCP 可连但非 HTTP、无响应                                                                                                       | **需确认是否为旧入口/其他服务，能关则关** |
 
 实测响应头（生产入口）：有 `X-Content-Type-Options`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`，CSP 为 `Content-Security-Policy-Report-Only`（gateway 与群晖反代各注入一份，后者不带 `report-uri`），**没有 `Strict-Transport-Security`**，也没有 `Server`/`X-Powered-By` 版本信息。
 
@@ -42,31 +42,31 @@ Origin 校验实测：`Origin: https://yuntai.design:8181` → 400（通过校�
 
 严重度按“被利用后的影响 × 现实前提”排，不按修复难度排。
 
-| ID | 级别 | 发现 | 状态 |
-| --- | --- | --- | --- |
-| H-1 | 高 | 备份明文包含完整 `.env`、`pg_dumpall` 口令哈希、数据库与全部对象 | 确认 |
-| H-2 | 高 | 公网登录只有单因素口令；无 MFA、无认证审计；退避可绕过；bcrypt 可被匿名消耗 | 确认（入口）/ 能力缺失 |
-| H-3 | 高 | 计算/媒体节点明文 HTTP + 静态 bearer；照片字节过 LAN；节点结果无真实性绑定 | 确认（代码与文档均承认“受信局域网”） |
-| M-1 | 中 | CSP 仅 Report-Only；无 HSTS | 确认 |
-| M-2 | 中 | 主栈容器无 `cap_drop`/`no-new-privileges`/`read_only`，全部同一 bridge；镜像未固定 digest；构建期用 `npm install` | 确认 |
-| M-3 | 中 | reader 单一共享 bearer，`scope.ownerId` 由请求体给出，持 token 可读任意 owner；无 mTLS/调用方身份 | 确认（需 token 泄露） |
-| M-4 | 中 | 浏览器扩展用 `credentials:'include'` 抓取页面上的任意 `http(s)` URL | 确认 |
-| M-5 | 中 | 标签/标签组删除与若干 update 只按 `id` 落库；边界门禁允许“只写 libraryMode”通过 | 确认（当前不可直接利用） |
-| M-6 | 中 | 上传预签名只签 partNumber，不绑定分片字节；声明大小只在 complete 校验 | 确认（资源面） |
-| M-7 | 中 | `lastError`/`errorMessage` 原样存库并回传，可能带内部 endpoint/约束名 | 确认（低敏） |
-| M-8 | 中 | 上传发起时冻结 `includePrivate`，完成/替换阶段不按当前授权复查 | 确认（同 owner） |
-| M-9 | 中 | Mac MLX 监听 `0.0.0.0:11435`，bearer 走明文 HTTP | 确认 |
-| M-10 | 中 | 桌面端未签名/未公证、Release 无 SHA-256 清单；无自动更新 | 确认 |
-| M-11 | 中 | `.env.example` 的 DB/MinIO/S3 占位符可当真值使用（只有 JWT 在 production 被拒） | 确认 |
-| M-12 | 中 | 独立导入器允许任意 `http://` 远程地址并明文送口令/PAT；扩展把 PAT 明文存 `chrome.storage.local` | 确认 |
-| L-1 | 低 | gateway 覆盖 `X-Forwarded-For` 为代理地址，真实客户端 IP 丢失 | 确认 |
-| L-2 | 低 | 备份只保留一个 generation，误删/勒索会覆盖上一份 | 确认 |
-| L-3 | 低 | `assert-safe-target` 只校验字面 host/库名，且只挂在 `db:migrate:deploy` | 确认 |
-| L-4 | 低 | `@scarf/scarf` 安装期上报（仅 CI 关闭） | 确认 |
-| L-5 | 低 | 桌面只拦 `will-navigate`，未拦 `will-redirect`；媒体协议把 `Origin: null` 当合法调用方 | 确认 |
-| L-6 | 低 | Android 编辑器 WebView `allowContentAccess=true` + JS 桥 | 确认（利用链需要页面被投毒） |
-| L-7 | 低 | 分享渲染单一全局串行通道，无 owner 公平轮转 | 确认（可用性） |
-| L-8 | 低 | coordinator 把“调用方断开/写超时”也当成节点故障隔离；节点在途未归零前无法解除 | 很可能 |
+| ID   | 级别 | 发现                                                                                                              | 状态                                 |
+| ---- | ---- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| H-1  | 高   | 备份明文包含完整 `.env`、`pg_dumpall` 口令哈希、数据库与全部对象                                                  | 确认                                 |
+| H-2  | 高   | 公网登录只有单因素口令；无 MFA、无认证审计；退避可绕过；bcrypt 可被匿名消耗                                       | 确认（入口）/ 能力缺失               |
+| H-3  | 高   | 计算/媒体节点明文 HTTP + 静态 bearer；照片字节过 LAN；节点结果无真实性绑定                                        | 确认（代码与文档均承认“受信局域网”） |
+| M-1  | 中   | CSP 仅 Report-Only；无 HSTS                                                                                       | 确认                                 |
+| M-2  | 中   | 主栈容器无 `cap_drop`/`no-new-privileges`/`read_only`，全部同一 bridge；镜像未固定 digest；构建期用 `npm install` | 确认                                 |
+| M-3  | 中   | reader 单一共享 bearer，`scope.ownerId` 由请求体给出，持 token 可读任意 owner；无 mTLS/调用方身份                 | 确认（需 token 泄露）                |
+| M-4  | 中   | 浏览器扩展用 `credentials:'include'` 抓取页面上的任意 `http(s)` URL                                               | 确认                                 |
+| M-5  | 中   | 标签/标签组删除与若干 update 只按 `id` 落库；边界门禁允许“只写 libraryMode”通过                                   | 确认（当前不可直接利用）             |
+| M-6  | 中   | 上传预签名只签 partNumber，不绑定分片字节；声明大小只在 complete 校验                                             | 确认（资源面）                       |
+| M-7  | 中   | `lastError`/`errorMessage` 原样存库并回传，可能带内部 endpoint/约束名                                             | 确认（低敏）                         |
+| M-8  | 中   | 上传发起时冻结 `includePrivate`，完成/替换阶段不按当前授权复查                                                    | 确认（同 owner）                     |
+| M-9  | 中   | Mac MLX 监听 `0.0.0.0:11435`，bearer 走明文 HTTP                                                                  | 确认                                 |
+| M-10 | 中   | 桌面端未签名/未公证、Release 无 SHA-256 清单；无自动更新                                                          | 确认                                 |
+| M-11 | 中   | `.env.example` 的 DB/MinIO/S3 占位符可当真值使用（只有 JWT 在 production 被拒）                                   | 确认                                 |
+| M-12 | 中   | 独立导入器允许任意 `http://` 远程地址并明文送口令/PAT；扩展把 PAT 明文存 `chrome.storage.local`                   | 确认                                 |
+| L-1  | 低   | gateway 覆盖 `X-Forwarded-For` 为代理地址，真实客户端 IP 丢失                                                     | 确认                                 |
+| L-2  | 低   | 备份只保留一个 generation，误删/勒索会覆盖上一份                                                                  | 确认                                 |
+| L-3  | 低   | `assert-safe-target` 只校验字面 host/库名，且只挂在 `db:migrate:deploy`                                           | 确认                                 |
+| L-4  | 低   | `@scarf/scarf` 安装期上报（仅 CI 关闭）                                                                           | 确认                                 |
+| L-5  | 低   | 桌面只拦 `will-navigate`，未拦 `will-redirect`；媒体协议把 `Origin: null` 当合法调用方                            | 确认                                 |
+| L-6  | 低   | Android 编辑器 WebView `allowContentAccess=true` + JS 桥                                                          | 确认（利用链需要页面被投毒）         |
+| L-7  | 低   | 分享渲染单一全局串行通道，无 owner 公平轮转                                                                       | 确认（可用性）                       |
+| L-8  | 低   | coordinator 把“调用方断开/写超时”也当成节点故障隔离；节点在途未归零前无法解除                                     | 很可能                               |
 
 依赖面：本轮 `npm audit --omit=dev` 为 0 项；全量 7 项中危，全部在 Electron 打包链（`minimatch` ReDoS，经 `electron-builder`/`@electron/universal` 传递），无高危/严重。
 
