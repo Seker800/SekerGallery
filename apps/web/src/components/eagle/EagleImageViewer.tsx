@@ -1,3 +1,4 @@
+import { LibraryDownloadOriginalButton } from './LibraryDownloadOriginalButton';
 import { EagleFavoriteButton } from './EagleFavoriteButton';
 import { useCompactLayout } from '../../hooks/useCompactLayout';
 import { mobileViewerPresentation } from './EagleMobileViewer';
@@ -709,21 +710,31 @@ export function EagleImageViewer({
       collection={collection}
       actions={
         <>
-          {asset && (
-            <EagleFavoriteButton
-              assets={[asset]}
-              disabled={readOnly || loading || Boolean(error)}
-            />
-          )}
-          {!loading && !error && onLocate && image.assetId && (
-            <EagleLocateAssetButton assetId={image.assetId} onLocate={onLocate} />
-          )}
-          {!loading && !error && <EagleImageCopyButton asset={asset} sourceUrl={image.src} />}
-          {!loading && !error && onEdit && (
-            <button type="button" data-viewer-primary onClick={onEdit}>
-              <IconAdjustments size={17} />
-              {editLabel ?? t('编辑照片')}
-            </button>
+          <div role="group" aria-label={t('当前图片')} data-viewer-group>
+            {asset && (
+              <EagleFavoriteButton
+                iconOnly
+                assets={[asset]}
+                disabled={readOnly || loading || Boolean(error)}
+              />
+            )}
+            {!loading && !error && onLocate && image.assetId && (
+              <EagleLocateAssetButton assetId={image.assetId} onLocate={onLocate} />
+            )}
+          </div>
+          {!loading && !error && (
+            <div role="group" aria-label={t('编辑与导出')} data-viewer-group>
+              {onEdit && (
+                <button type="button" onClick={onEdit}>
+                  <IconAdjustments size={17} />
+                  <span data-viewer-label>{editLabel ?? t('编辑照片')}</span>
+                </button>
+              )}
+              <EagleImageCopyButton iconOnly asset={asset} sourceUrl={image.src} />
+              {asset && !readOnly && asset.lifecycleStatus === 'READY' && (
+                <LibraryDownloadOriginalButton key={asset.id} asset={asset} />
+              )}
+            </div>
           )}
           {actions}
         </>

@@ -160,38 +160,152 @@
   gap: 8px;
   background: var(--ui-input);
 }
+.footer:has([data-viewer-group], [data-viewer-menu]) {
+  overflow: visible;
+  max-height: none;
+  position: relative;
+  z-index: 4;
+}
 .actions {
-  max-width: 100%;
   display: flex;
   justify-content: center;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 3px 5px;
-  border: 1px solid #ffffff08;
-  border-radius: 11px;
-  background: #1a1b1e;
+  max-width: 100%;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 28px;
+  background: #232427;
+  box-shadow:
+    inset 0 0 0 1px #ffffff0e,
+    0 4px 14px #0004;
 }
-.actions > div {
-  position: relative;
+.actions > [data-viewer-group] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 8px;
+}
+.actions > [data-viewer-group]:empty {
+  display: none;
+}
+.actions > [data-viewer-group]:not(:empty) + [data-viewer-group]::before,
+.actions > [data-viewer-menu]::before {
+  content: '';
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: #ffffff26;
 }
 .dialog .actions button {
-  border: 0;
   background: transparent;
-  color: #bec1c6;
-  height: 44px;
+  color: #d6d8dc;
   padding: 0 12px;
 }
-.dialog .actions [data-viewer-primary] {
-  background: var(--ui-accent-text);
-  color: var(--ui-on-accent);
-  font-weight: 600;
+.dialog
+  .actions
+  [data-viewer-group]
+  button:has(> [data-viewer-label], > [data-viewer-secondary-label]),
+.actions summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: visible;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  color: #d6d8dc;
+  cursor: pointer;
 }
-.dialog .actions [data-viewer-primary]:hover:not(:disabled) {
-  background: var(--ui-accent-text);
-  color: var(--ui-on-accent);
+.actions summary::-webkit-details-marker {
+  display: none;
 }
-/* The footer clips overflow, so feedback must sit inside the action bar, not float above it. */
+.actions :is(summary, button) > svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.65;
+}
+.dialog .actions :is(button, summary):is(:hover, :focus-visible):not(:disabled),
+.actions details[open] summary {
+  background: #ffffff14;
+  color: white;
+}
+.actions [data-viewer-label],
+.actions [data-viewer-group] [data-viewer-secondary-label] {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: #fff;
+  background: #38393d;
+  box-shadow: 0 2px 8px #0006;
+}
+.actions
+  [data-viewer-group]
+  button:is(:hover, :focus-visible)
+  > :is([data-viewer-label], [data-viewer-secondary-label]),
+.actions details:not([open]) summary:is(:hover, :focus-visible) > [data-viewer-label] {
+  opacity: 1;
+}
+.actions [data-viewer-menu] {
+  position: relative;
+}
+.actions > [data-viewer-menu]::before {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 10px;
+}
+.actions [data-viewer-menu] {
+  margin-left: 21px;
+}
+.actions [data-viewer-menu] > div {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  right: -10px;
+  width: max-content;
+  min-width: 164px;
+  max-width: min(320px, 80vw);
+  max-height: calc(100dvh - 90px);
+  overflow: auto;
+  padding: 5px;
+  border-radius: 13px;
+  background: #28292d;
+  box-shadow:
+    inset 0 0 0 1px #ffffff15,
+    0 8px 32px #0007;
+  z-index: 3;
+}
+.dialog .actions details button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 36px;
+  gap: 10px;
+}
+.dialog .actions details button:last-of-type {
+  border-top: 1px solid #ffffff18;
+  margin-top: 4px;
+  min-height: 40px;
+}
+.actions details [role='alert'] {
+  display: block;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
 .actions small {
   min-width: 0;
   max-width: 260px;

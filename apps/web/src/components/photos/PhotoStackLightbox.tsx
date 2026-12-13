@@ -1,9 +1,17 @@
 import { observeAcceptedOperation } from '../../lib/accepted-operation';
 import { createEagleQueryKeys } from '../eagle/eagle-query-keys';
-import { IconStar, IconStarFilled, IconLayersSubtract, IconTags } from '@tabler/icons-react';
+import {
+  IconStack2,
+  IconStar,
+  IconStarFilled,
+  IconLayersSubtract,
+  IconSelectAll,
+  IconTags,
+} from '@tabler/icons-react';
 import { PhotoStackFilmstrip, stackAssetKey } from './PhotoStackFilmstrip';
 import { needsEagleImagePyramid } from '../eagle/eagle-media-sources';
-import { useState } from 'react';
+import { useCompactLayout } from '../../hooks/useCompactLayout';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
 import type { EaglePhotoStack, EagleAssetListItem } from '../../lib/eagle-api';
@@ -28,6 +36,7 @@ export function PhotoStackLightbox({
   onTagStack?: (assetIds: string[]) => void;
   onUngrouped?: (stack: EaglePhotoStack) => void;
 }) {
+  const compact = useCompactLayout();
   const { ownerId, api } = useLibraryWorkspace();
   const client = useQueryClient();
   const [assetId, setAssetId] = useState(stack.bestAssetId);
@@ -86,14 +95,14 @@ export function PhotoStackLightbox({
         onNext: () => move(1),
       }}
       actions={
-        <>
+        <StackActions compact={compact}>
           {onSelectStack && (
             <button
               type="button"
               aria-label={t('选择整组')}
               onClick={() => onSelectStack(stack.assetIds)}
             >
-              <IconLayersSubtract size={16} />
+              <IconSelectAll size={16} />
               <span data-viewer-compact-label>{t('选择整组')}</span>
             </button>
           )}
@@ -149,11 +158,41 @@ export function PhotoStackLightbox({
                 .finally(() => setPending(false));
             }}
           >
-            <IconLayersSubtract size={18} />
+            <IconLayersSubtract size={16} />
+            <span>{t('取消分组')}</span>
           </button>
           {error && <span role="alert">{error}</span>}
-        </>
+        </StackActions>
       }
     />
+  );
+}
+
+function StackActions({ compact, children }: { compact: boolean; children: ReactNode }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const element = menu.current;
+    if (!element) return;
+    const closeOutside = (event: Event) => {
+      if (event.target instanceof Node && !element.contains(event.target)) element.open = false;
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('focusin', closeOutside);
+    };
+  }, [compact]);
+  if (compact) return <>{children}</>;
+  return (
+    <details ref={menu} data-viewer-menu>
+      <summary aria-label={t('照片组')}>
+        <IconStack2 size={19} />
+        <span data-viewer-label>{t('照片组')}</span>
+      </summary>
+      <div role="group" aria-label={t('照片组')}>
+        {children}
+      </div>
+    </details>
   );
 }

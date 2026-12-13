@@ -116,7 +116,7 @@
   justify-content: center;
   align-items: center;
   padding: 8px 0;
-  overflow: hidden;
+  overflow: clip;
   position: relative;
 }
 .saveProgress {
@@ -165,11 +165,42 @@
   color: var(--photo-muted);
   font-size: 11px;
 }
+.previewViewport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  user-select: none;
+}
+.previewViewport[data-zoomed='true'] {
+  cursor: grab;
+  touch-action: none;
+}
+.previewViewport[data-zoomed='true']:active {
+  cursor: grabbing;
+}
+.editor .fitPreview {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 3;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 20px;
+  background: #15161ad9;
+  color: white;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.editor .fitPreview:hover:not(:disabled) {
+  background: #34363b;
+}
 .imageFrame {
   position: relative;
-  flex: 0 1 auto;
-  max-width: 100%;
-  max-height: 100%;
+  flex: none;
   line-height: 0;
   overflow: hidden;
   box-shadow: 0 2px 8px #0006;
@@ -1126,9 +1157,6 @@
   }
   .imageArea {
     padding: 8px 0;
-  }
-  .imageFrame {
-    max-width: 100%;
   }
   .panel {
     grid-column: 1;

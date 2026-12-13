@@ -44,16 +44,26 @@ function shareButtonLabel(phase: ShareCopyPhase, fourK: boolean): string {
 export function EagleImageCopyButton({
   asset,
   sourceUrl,
+  iconOnly,
 }: {
   asset?: EagleAssetListItem;
   sourceUrl: string;
+  iconOnly?: boolean;
 }) {
   // Each image owns its feedback; a previous photo's pending copy cannot update the next photo.
   const key = asset ? `${asset.libraryMode ?? ''}:${asset.id}:${asset.mediaRevision}` : sourceUrl;
-  return <ImageCopyAction key={key} asset={asset} sourceUrl={sourceUrl} />;
+  return <ImageCopyAction key={key} iconOnly={iconOnly} asset={asset} sourceUrl={sourceUrl} />;
 }
 
-function ImageCopyAction({ asset, sourceUrl }: { asset?: EagleAssetListItem; sourceUrl: string }) {
+function ImageCopyAction({
+  asset,
+  sourceUrl,
+  iconOnly,
+}: {
+  asset?: EagleAssetListItem;
+  sourceUrl: string;
+  iconOnly?: boolean;
+}) {
   const share = Boolean(asset?.mimeType.startsWith('image/'));
   const shareCopy = useLibraryShareCopy();
   const [previewStatus, setPreviewStatus] = useState<'idle' | 'pending' | 'copied' | 'error'>(
@@ -105,7 +115,7 @@ function ImageCopyAction({ asset, sourceUrl }: { asset?: EagleAssetListItem; sou
         type="button"
         aria-label={t('复制到剪贴板')}
         title={
-          share
+          share && !iconOnly
             ? t('复制为分享图：JPEG，长边最多 4096 像素；小图按原尺寸，透明区域变白底。')
             : undefined
         }
@@ -114,7 +124,7 @@ function ImageCopyAction({ asset, sourceUrl }: { asset?: EagleAssetListItem; sou
         onClick={() => void copy()}
       >
         <IconCopy size={16} />
-        <span data-viewer-secondary-label>
+        <span data-viewer-label={iconOnly} data-viewer-secondary-label>
           {share ? shareButtonLabel(shareCopy.state.phase, fourK) : pendingLabel}
         </span>
         {(previewPending || shareActive) && (

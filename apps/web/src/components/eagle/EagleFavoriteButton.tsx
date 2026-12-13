@@ -52,6 +52,7 @@ export function EagleFavoriteButton(props: {
   assets: EagleAssetListItem[];
   disabled?: boolean;
   role?: 'menuitem';
+  iconOnly?: boolean;
 }) {
   const { ownerId, libraryMode } = useLibraryWorkspace();
   return (
@@ -65,10 +66,12 @@ function FavoriteButton({
   assets,
   disabled,
   role,
+  iconOnly,
 }: {
   assets: EagleAssetListItem[];
   disabled?: boolean;
   role?: 'menuitem';
+  iconOnly?: boolean;
 }) {
   const { api, ownerId, libraryMode } = useLibraryWorkspace();
   const client = useQueryClient();
@@ -112,12 +115,12 @@ function FavoriteButton({
         type="button"
         role={role}
         aria-pressed={favorite}
-        title={t('使用收藏标签')}
+        title={iconOnly ? undefined : t('使用收藏标签')}
         disabled={disabled || pending || !assets.length}
         onClick={() => void toggle()}
       >
         {favorite ? <IconHeartFilled size={18} /> : <IconHeart size={18} />}
-        <span>{favorite ? t('已收藏') : t('收藏')}</span>
+        <span data-viewer-label={iconOnly}>{favorite ? t('已收藏') : t('收藏')}</span>
       </button>
       {error && <span role="alert">{error}</span>}
     </>
