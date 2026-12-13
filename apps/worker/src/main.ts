@@ -7,10 +7,7 @@ import {
   EAGLE_EMBEDDING_REVISION,
   EAGLE_EMBEDDING_SPACE_ID,
 } from '@sekereagle/vector-core';
-import {
-  assertOwnedObjectKey,
-  PHOTO_SOURCE_DETAILS_PROCESSOR_VERSION,
-} from '@sekereagle/library-core';
+import { assertOwnedObjectKey } from '@sekereagle/library-core';
 import { mediaMemoryMiB, WORKER_INFLIGHT_MEMORY_MIB } from './media-resource-budget';
 import { computePolicySignature } from './compute-runtime';
 import { RemoteMediaClient } from './remote-media';
@@ -40,7 +37,6 @@ import { claimNextScheduledTagBuild } from './tag-build-lease';
 import { recordWorkerHeartbeat } from './worker-health';
 import { mediaLaneOrder, propagateFailedDependencies } from './job-recovery';
 import { ObjectDeletionRunner } from './object-deletion-runner';
-import { nextBackgroundTime } from '@sekereagle/library-core';
 import { randomUUID } from 'node:crypto';
 import { boundedInteger, boundedNumber } from './bounded';
 import { failJob } from './handlers/failure';
@@ -74,9 +70,9 @@ import {
 import { EmbeddingClient } from './embedding-client';
 import {
   JobWakeScheduler,
-  nextEligibleWakeAt,
+  nextPendingWakeAt,
   PostgresWakeListener,
-  type ProcessingWakeSettings,
+  type PendingMediaWakeRow,
 } from './job-wakeup';
 
 const SETTINGS_CACHE_MS = 1_000;
@@ -424,7 +420,9 @@ function resourceBudget(resource: MediaResource) {
     },
   };
 }
-async function poll(): Promise<void> {
+async function drainAndScheduleWork(): Promise<void> {
+  if (stopping) return;
+  await propagateFailedDependencies(prisma);
   if (!stopping) objectDeletionRunner?.wake();
   if (!stopping && runTagBuilds && activeTagBuildCount === 0) {
     const build = await claimNextScheduledTagBuild(prisma);
@@ -434,10 +432,10 @@ async function poll(): Promise<void> {
     }
   }
   if (stopping) return;
-  void resourcePool
+  const embedding = resourcePool
     .fill('EMBEDDING', () => claimJob('EMBEDDING'), processClaimedJob, resourceBudget('EMBEDDING'))
     .catch(reportLoopError);
-  void resourcePool
+  const remote = resourcePool
     .fill(
       'REMOTE_MEDIA',
       () => claimJob('REMOTE_MEDIA'),
@@ -445,7 +443,8 @@ async function poll(): Promise<void> {
       resourceBudget('REMOTE_MEDIA'),
     )
     .catch(reportLoopError);
-  if (resourcePool.active('LOCAL') >= workerConcurrency || buildingPhotoMap) return;
+  // fill owns slot reservation and replays notifications that arrive during an empty claim.
+  if (buildingPhotoMap) return;
   if (
     runBackgroundProcessing &&
     activeTagBuildCount === 0 &&
@@ -469,18 +468,14 @@ async function poll(): Promise<void> {
     }
   }
 
-  void resourcePool
+  const local = resourcePool
     .fill('LOCAL', () => claimJob('LOCAL'), processClaimedJob, resourceBudget('LOCAL'))
     .catch(reportLoopError);
-}
-
-interface PendingMediaWakeRow {
-  ownerId: string;
-  libraryMode: LibraryMode;
-  lane: EagleAssetProcessingJob['lane'];
-  kind: EagleAssetProcessingJob['kind'];
-  availableAt: Date;
-  processorVersion: string;
+  wakeScheduler?.scheduleAfterClaims(
+    [embedding, remote, local],
+    () => !stopping && resourcePool.activeCount === 0,
+    nextQueueWakeAt,
+  );
 }
 
 async function nextQueueWakeAt(now = new Date()): Promise<Date | null> {
@@ -493,76 +488,17 @@ async function nextQueueWakeAt(now = new Date()): Promise<Date | null> {
       : Promise.resolve([]),
     prisma.eagleProcessingSetting.findMany(),
   ]);
-  const settingsByOwner = new Map(
-    settings.map(
-      (row) =>
-        [JSON.stringify([row.ownerId, row.libraryMode]), normalizeWakeSettings(row)] as const,
-    ),
+  return nextPendingWakeAt(
+    {
+      mediaCandidates,
+      tagBuilds,
+      settings,
+      runVideoTranscoding,
+      runBackgroundProcessing,
+      embeddingReady: embeddingReadiness === 'READY',
+    },
+    now,
   );
-  let earliest: Date | null = null;
-  for (const build of tagBuilds) {
-    const due = new Date(Math.max(now.getTime(), build.availableAt?.getTime() ?? now.getTime()));
-    const next = nextBackgroundTime(
-      settingsByOwner.get(JSON.stringify([build.ownerId, build.libraryMode])) ??
-        defaultWakeSettings(),
-      due,
-    );
-    if (next && (!earliest || next < earliest)) earliest = next;
-  }
-  for (const candidate of mediaCandidates) {
-    if (candidate.kind === 'GENERATE_EMBEDDING' && embeddingReadiness !== 'READY') continue;
-    if (candidate.processorVersion === VIDEO_PLAYBACK_PROCESSOR_VERSION && !runVideoTranscoding)
-      continue;
-    if (
-      !runBackgroundProcessing &&
-      (candidate.lane === 'BACKGROUND' ||
-        candidate.processorVersion === PHOTO_SOURCE_DETAILS_PROCESSOR_VERSION)
-    )
-      continue;
-    const wakeAt = nextEligibleWakeAt(
-      {
-        ...candidate,
-        lane:
-          candidate.processorVersion === PHOTO_SOURCE_DETAILS_PROCESSOR_VERSION
-            ? 'BACKGROUND'
-            : candidate.lane,
-      },
-      settingsByOwner.get(JSON.stringify([candidate.ownerId, candidate.libraryMode])) ??
-        defaultWakeSettings(),
-      now,
-    );
-    if (wakeAt && (!earliest || wakeAt < earliest)) earliest = wakeAt;
-  }
-  return earliest;
-}
-
-function normalizeWakeSettings(input: {
-  mode: string;
-  nightStart: string;
-  nightEnd: string;
-}): ProcessingWakeSettings {
-  return {
-    mode: input.mode === 'ALWAYS' || input.mode === 'MANUAL' ? input.mode : 'NIGHT',
-    nightStart: input.nightStart,
-    nightEnd: input.nightEnd,
-  };
-}
-
-function defaultWakeSettings(): ProcessingWakeSettings {
-  return {
-    mode: 'NIGHT',
-    nightStart: '23:00',
-    nightEnd: '06:00',
-  };
-}
-
-async function drainAndScheduleWork(): Promise<void> {
-  if (stopping) return;
-  await propagateFailedDependencies(prisma);
-  await poll();
-  if (!stopping && resourcePool.activeCount === 0) {
-    wakeScheduler?.scheduleAt(await nextQueueWakeAt());
-  }
 }
 
 async function processClaimedTagBuild(build: EagleTagSemanticBuild): Promise<void> {
@@ -787,7 +723,6 @@ async function main(): Promise<void> {
     );
     smartFolderRunner.wake();
   }
-  wakeScheduler.wakeNow();
 }
 
 function reportLoopError(error: unknown): void {

@@ -125,41 +125,43 @@ test('a slow embedding claim does not block repeated NAS work and cannot overfil
   assert.equal(pool.activeCount, 0);
 });
 
-test('a wake during an in-flight claim is replayed if that claim returns empty, without idle polling loops', async () => {
-  let resolve!: (value: string | null) => void;
-  const delayed = new Promise<string | null>((done) => {
-    resolve = done;
+for (const resource of ['LOCAL', 'EMBEDDING'] as const) {
+  test(`a wake during an empty ${resource} claim is replayed without idle polling loops`, async () => {
+    let resolve!: (value: string | null) => void;
+    const delayed = new Promise<string | null>((done) => {
+      resolve = done;
+    });
+    let wakes = 0;
+    const pool = new MediaResourcePool(
+      1,
+      () => {
+        wakes++;
+      },
+      () => {},
+    );
+    const filling = pool.fill(
+      resource,
+      () => delayed,
+      async () => {},
+    );
+    await pool.fill(
+      resource,
+      async () => {
+        throw Error('slot already reserved');
+      },
+      async () => {},
+    );
+    resolve(null);
+    await filling;
+    assert.equal(wakes, 1, 'the notification must not be lost when discovery is invalidated');
+    await pool.fill(
+      resource,
+      async () => null,
+      async () => {},
+    );
+    assert.equal(wakes, 1, 'an ordinary empty queue must not schedule a busy loop');
   });
-  let wakes = 0;
-  const pool = new MediaResourcePool(
-    1,
-    () => {
-      wakes++;
-    },
-    () => {},
-  );
-  const filling = pool.fill(
-    'EMBEDDING',
-    () => delayed,
-    async () => {},
-  );
-  await pool.fill(
-    'EMBEDDING',
-    async () => {
-      throw Error('slot already reserved');
-    },
-    async () => {},
-  );
-  resolve(null);
-  await filling;
-  assert.equal(wakes, 1, 'the notification must not be lost when discovery is invalidated');
-  await pool.fill(
-    'EMBEDDING',
-    async () => null,
-    async () => {},
-  );
-  assert.equal(wakes, 1, 'an ordinary empty queue must not schedule a busy loop');
-});
+}
 
 test('two embedding requests may overlap IO, with bounded reservations and unchanged NAS limit', async () => {
   let release!: () => void;

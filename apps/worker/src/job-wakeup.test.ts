@@ -1,6 +1,15 @@
+import {
+  PHOTO_SOURCE_DETAILS_PROCESSOR_VERSION,
+  VIDEO_PLAYBACK_PROCESSOR_VERSION,
+} from '@sekereagle/library-core';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { JobWakeScheduler, nextEligibleWakeAt, type PendingWakeCandidate } from './job-wakeup';
+import {
+  JobWakeScheduler,
+  nextPendingWakeAt,
+  nextEligibleWakeAt,
+  type PendingWakeCandidate,
+} from './job-wakeup';
 
 const defaultSettings = {
   mode: 'NIGHT' as const,
@@ -164,5 +173,138 @@ test('a drain with an unfinished media task still arms the notification-free due
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(runs, 2);
   assert.equal(dueWorkClaimed, true);
+  scheduler.stop();
+});
+
+test('queue wake times isolate owner and library schedules and preserve interactive work', () => {
+  const now = new Date('2026-09-16T05:00:00Z');
+  const scope = { ownerId: 'one', libraryMode: 'PHOTO' as const };
+  const media = {
+    ...candidate(),
+    ...scope,
+    processorVersion: PHOTO_SOURCE_DETAILS_PROCESSOR_VERSION,
+  };
+  const work = {
+    mediaCandidates: [media],
+    tagBuilds: [{ ...scope, availableAt: now }],
+    settings: [
+      { ...scope, ...defaultSettings, mode: 'MANUAL' },
+      { ...scope, ...defaultSettings, ownerId: 'two', mode: 'ALWAYS' },
+      { ...scope, ...defaultSettings, libraryMode: 'WORKS' as const, mode: 'ALWAYS' },
+    ],
+    runVideoTranscoding: true,
+    runBackgroundProcessing: true,
+    embeddingReady: true,
+  };
+  assert.equal(nextPendingWakeAt(work, now), null);
+  assert.equal(
+    nextPendingWakeAt({ ...work, settings: [] }, now)?.toISOString(),
+    '2026-09-16T15:00:00.000Z',
+  );
+  const later = new Date(now.getTime() + 60000);
+  assert.deepEqual(
+    nextPendingWakeAt(
+      { ...work, tagBuilds: [{ ...scope, ownerId: 'two', availableAt: later }] },
+      now,
+    ),
+    later,
+  );
+  assert.deepEqual(
+    nextPendingWakeAt(
+      { ...work, mediaCandidates: [{ ...media, processorVersion: 'preview' }] },
+      now,
+    ),
+    now,
+  );
+});
+
+test('disabled processors never supply the next media wake', () => {
+  const now = new Date('2026-09-16T05:00:00Z');
+  const scope = { ownerId: 'one', libraryMode: 'PHOTO' as const };
+  const media = { ...candidate(), ...scope };
+  const work = {
+    mediaCandidates: [
+      { ...media, processorVersion: PHOTO_SOURCE_DETAILS_PROCESSOR_VERSION },
+      { ...media, processorVersion: VIDEO_PLAYBACK_PROCESSOR_VERSION },
+      { ...media, processorVersion: 'embedding', kind: 'GENERATE_EMBEDDING' as const },
+    ],
+    tagBuilds: [],
+    settings: [{ ...scope, ...defaultSettings, mode: 'ALWAYS' }],
+    runVideoTranscoding: false,
+    runBackgroundProcessing: false,
+    embeddingReady: false,
+  };
+  assert.equal(nextPendingWakeAt(work, now), null);
+  for (const flag of ['runVideoTranscoding', 'embeddingReady', 'runBackgroundProcessing'])
+    assert.deepEqual(nextPendingWakeAt({ ...work, [flag]: true }, now), now);
+});
+
+test('idle detection waits for claims without blocking later notifications or using stale timers', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let active = 1,
+    runs = 0,
+    reads = 0;
+  let release!: () => void;
+  const claim = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const scheduler = new JobWakeScheduler(
+    async () => {
+      runs++;
+    },
+    (error) => assert.fail(String(error)),
+    () => 0,
+  );
+  const schedule = (claims: Promise<void>[], due: number) =>
+    scheduler.scheduleAfterClaims(
+      claims,
+      () => active === 0,
+      async () => {
+        reads++;
+        return new Date(due);
+      },
+    );
+  scheduler.wakeNow();
+  await new Promise((resolve) => setImmediate(resolve));
+  schedule([claim], 1000);
+  assert.equal(reads, 0);
+  scheduler.wakeNow();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(runs, 2);
+  active = 0;
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, 0);
+  schedule([Promise.resolve()], 2000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, 1);
+  t.mock.timers.tick(1999);
+  assert.equal(runs, 2);
+  t.mock.timers.tick(1);
+  assert.equal(runs, 3);
+  scheduler.stop();
+});
+
+test('a due but unclaimable row does not rearm the worker in a tight loop', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let runs = 0;
+  const scheduler = new JobWakeScheduler(
+    async () => {
+      runs++;
+    },
+    (error) => assert.fail(String(error)),
+    () => 0,
+  );
+  scheduler.wakeNow();
+  scheduler.scheduleAfterClaims(
+    [],
+    () => true,
+    async () => new Date(0),
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(29999);
+  assert.equal(runs, 1);
+  t.mock.timers.tick(1);
+  assert.equal(runs, 2);
   scheduler.stop();
 });

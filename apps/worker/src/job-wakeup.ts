@@ -1,5 +1,10 @@
 import type { EagleMediaJobKind, EagleProcessingLane } from '@prisma/client';
 import {
+  DEFAULT_BACKGROUND_SCHEDULE,
+  PHOTO_SOURCE_DETAILS_PROCESSOR_VERSION,
+  VIDEO_PLAYBACK_PROCESSOR_VERSION,
+  type BackgroundSchedule,
+  type LibraryMode,
   nextBackgroundTime,
   WORKSPACE_CHANGE_CHANNEL,
   parseWorkspaceChange,
@@ -17,15 +22,59 @@ export interface PendingWakeCandidate {
   kind: EagleMediaJobKind;
 }
 
-export interface ProcessingWakeSettings {
-  mode: 'ALWAYS' | 'NIGHT' | 'MANUAL';
-  nightStart: string;
-  nightEnd: string;
+interface WakeScope {
+  ownerId: string;
+  libraryMode: LibraryMode;
+}
+
+export interface PendingMediaWakeRow extends PendingWakeCandidate, WakeScope {
+  processorVersion: string;
+}
+
+interface PendingWork {
+  mediaCandidates: readonly PendingMediaWakeRow[];
+  tagBuilds: readonly (WakeScope & { availableAt: Date | null })[];
+  settings: readonly (WakeScope & BackgroundSchedule)[];
+  runVideoTranscoding: boolean;
+  runBackgroundProcessing: boolean;
+  embeddingReady: boolean;
+}
+
+const wakeScope = ({ ownerId, libraryMode }: WakeScope) => JSON.stringify([ownerId, libraryMode]);
+
+/** Inputs already exclude paused families. Scheduling never grants a job lease. */
+export function nextPendingWakeAt(work: PendingWork, now: Date): Date | null {
+  const schedules = new Map<string, BackgroundSchedule>();
+  for (const row of work.settings) {
+    const mode = row.mode === 'ALWAYS' || row.mode === 'MANUAL' ? row.mode : 'NIGHT';
+    schedules.set(wakeScope(row), { mode, nightStart: row.nightStart, nightEnd: row.nightEnd });
+  }
+  const scheduleFor = (scope: WakeScope) =>
+    schedules.get(wakeScope(scope)) ?? DEFAULT_BACKGROUND_SCHEDULE;
+  let earliest: Date | null = null;
+  for (const build of work.tagBuilds) {
+    const due = new Date(Math.max(now.getTime(), build.availableAt?.getTime() ?? now.getTime()));
+    const next = nextBackgroundTime(scheduleFor(build), due);
+    if (next && next.getTime() === now.getTime()) return next;
+    if (next && (!earliest || next < earliest)) earliest = next;
+  }
+  for (const job of work.mediaCandidates) {
+    if (job.kind === 'GENERATE_EMBEDDING' && !work.embeddingReady) continue;
+    if (job.processorVersion === VIDEO_PLAYBACK_PROCESSOR_VERSION && !work.runVideoTranscoding)
+      continue;
+    const lane =
+      job.processorVersion === PHOTO_SOURCE_DETAILS_PROCESSOR_VERSION ? 'BACKGROUND' : job.lane;
+    if (lane === 'BACKGROUND' && !work.runBackgroundProcessing) continue;
+    const next = nextEligibleWakeAt({ ...job, lane }, scheduleFor(job), now);
+    if (next && next.getTime() === now.getTime()) return next;
+    if (next && (!earliest || next < earliest)) earliest = next;
+  }
+  return earliest;
 }
 
 export function nextEligibleWakeAt(
   candidate: PendingWakeCandidate,
-  settings: ProcessingWakeSettings,
+  settings: BackgroundSchedule,
   now = new Date(),
 ): Date | null {
   const dueAt = new Date(Math.max(candidate.availableAt.getTime(), now.getTime()));
@@ -36,6 +85,7 @@ export function nextEligibleWakeAt(
 
 export class JobWakeScheduler {
   private timer: NodeJS.Timeout | null = null;
+  private generation = 0;
   private running = false;
   private rerunRequested = false;
   private stopped = false;
@@ -48,6 +98,7 @@ export class JobWakeScheduler {
 
   wakeNow(): void {
     if (this.stopped) return;
+    this.generation++;
     this.clearTimer();
     if (this.running) {
       this.rerunRequested = true;
@@ -65,6 +116,27 @@ export class JobWakeScheduler {
           this.scheduleAt(null);
         }
       });
+  }
+
+  /** A fill reserves a slot before its first await. Wait for discovery only,
+   * without blocking notifications or the fallback while a claim is slow. */
+  scheduleAfterClaims(
+    claims: readonly Promise<void>[],
+    idle: () => boolean,
+    nextWake: (now: Date) => Promise<Date | null>,
+  ): void {
+    const generation = this.generation;
+    const current = () => !this.stopped && generation === this.generation && idle();
+    void Promise.all(claims)
+      .then(async () => {
+        if (!current()) return;
+        const now = new Date(this.now());
+        const due = await nextWake(now);
+        // Already-due rows that could not be claimed must not trigger a spin.
+        if (due && due > now && due.getTime() - now.getTime() < FALLBACK_POLL_MS && current())
+          this.scheduleAt(due);
+      })
+      .catch(this.reportError);
   }
 
   scheduleAt(date: Date | null): void {
@@ -109,6 +181,8 @@ export class PostgresWakeListener {
   async start(): Promise<void> {
     this.stopped = false;
     await this.connect();
+    // A successful LISTEN already wakes the queue. Start fallback polling on failure.
+    if (!this.client && !this.stopped) this.onWake();
   }
 
   async stop(): Promise<void> {
