@@ -2,7 +2,7 @@ import { LIBRARY_MODES } from '@sekereagle/library-core';
 import { libraryLabel } from '../../lib/library-labels';
 import { createEagleQueryKeys } from './eagle-query-keys';
 import { observeAcceptedOperation } from '../../lib/accepted-operation';
-import { useProgressQueryInterval } from '../../lib/useRefreshPolicy';
+import { useScopedProgressQueryInterval } from '../../lib/useRefreshPolicy';
 import { TaskTransitionHistory } from './TaskTransitionHistory';
 import { TaskQueueBrowser } from './TaskQueueBrowser';
 import { AssetOperationsPanel } from './AssetOperationsPanel';
@@ -73,12 +73,7 @@ export function EagleTaskCenter({
       group.failed,
       group.approval,
     ]);
-  const intervals = {
-    MATERIAL: useProgressQueryInterval(hasWork, progress, nextTaskWake),
-    PHOTO: useProgressQueryInterval(hasWork, progress, nextTaskWake),
-    WORKS: useProgressQueryInterval(hasWork, progress, nextTaskWake),
-    TEMPORARY: useProgressQueryInterval(hasWork, progress, nextTaskWake),
-  };
+  const intervalFor = useScopedProgressQueryInterval(hasWork, progress, nextTaskWake);
   const queries = useQueries({
     queries: modes.map((mode) => ({
       queryKey: [
@@ -90,7 +85,7 @@ export function EagleTaskCenter({
         showHistory
           ? apiFor(mode).fetchEagleTaskHistory(signal)
           : apiFor(mode).fetchEagleTaskCenter(signal),
-      refetchInterval: showHistory ? false : intervals[mode],
+      refetchInterval: showHistory ? false : intervalFor(mode),
       refetchOnWindowFocus: false,
       retry: false,
     })),

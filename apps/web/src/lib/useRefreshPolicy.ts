@@ -22,26 +22,44 @@ export function useProgressQueryInterval<T>(
   signature: (data: T) => unknown,
   nextWake?: (data: T) => Date | null,
 ) {
+  return useScopedProgressQueryInterval(active, signature, nextWake)('default');
+}
+
+function createProgressState() {
+  return { schedule: createProgressRefreshSchedule(), revision: 0, consecutive: 0 };
+}
+
+/** One visibility subscription, independent backoff for each fixed scope. */
+export function useScopedProgressQueryInterval<T>(
+  active: (data: T) => boolean,
+  signature: (data: T) => unknown,
+  nextWake?: (data: T) => Date | null,
+) {
   const visible = usePageVisible();
-  const schedule = useMemo(createProgressRefreshSchedule, []);
-  const errors = useRef({ revision: 0, consecutive: 0 });
-  return (query: { state: { data?: T; error: Error | null; errorUpdateCount: number } }) => {
-    if (!query.state.error) errors.current.consecutive = 0;
-    else if (errors.current.revision !== query.state.errorUpdateCount) errors.current.consecutive++;
-    errors.current.revision = query.state.errorUpdateCount;
-    const delay = schedule({
-      visible,
-      active: query.state.data !== undefined && active(query.state.data),
-      signature: JSON.stringify(
-        query.state.data === undefined ? null : signature(query.state.data),
-      ),
-      failures: query.state.error ? errors.current.consecutive : 0,
-      status: query.state.error instanceof ApiError ? query.state.error.status : undefined,
-    });
-    if (delay !== false || !visible || query.state.error || query.state.data === undefined)
-      return delay;
-    return scheduledRefreshDelay(nextWake?.(query.state.data)?.getTime());
-  };
+  const scopes = useMemo(() => new Map<string, ReturnType<typeof createProgressState>>(), []);
+  return (scope: string) =>
+    (query: { state: { data?: T; error: Error | null; errorUpdateCount: number } }) => {
+      let progress = scopes.get(scope);
+      if (!progress) {
+        progress = createProgressState();
+        scopes.set(scope, progress);
+      }
+      if (!query.state.error) progress.consecutive = 0;
+      else if (progress.revision !== query.state.errorUpdateCount) progress.consecutive++;
+      progress.revision = query.state.errorUpdateCount;
+      const delay = progress.schedule({
+        visible,
+        active: query.state.data !== undefined && active(query.state.data),
+        signature: JSON.stringify(
+          query.state.data === undefined ? null : signature(query.state.data),
+        ),
+        failures: query.state.error ? progress.consecutive : 0,
+        status: query.state.error instanceof ApiError ? query.state.error.status : undefined,
+      });
+      if (delay !== false || !visible || query.state.error || query.state.data === undefined)
+        return delay;
+      return scheduledRefreshDelay(nextWake?.(query.state.data)?.getTime());
+    };
 }
 
 /** For existing local-state views; query-backed views are invalidated centrally. */

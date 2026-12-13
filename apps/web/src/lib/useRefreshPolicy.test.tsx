@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { useProgressQueryInterval } from './useRefreshPolicy';
+import { useProgressQueryInterval, useScopedProgressQueryInterval } from './useRefreshPolicy';
 
 it('backs off consecutive failures and restarts at five seconds after recovery', () => {
   const hook = renderHook(() =>
@@ -72,4 +72,34 @@ it('refreshes local recommendation panels on a matching terminal command without
   await waitFor(() => expect(load).toHaveBeenCalledOnce());
   hook.unmount();
   client.clear();
+});
+
+it('keeps progress and retry schedules independent when switching library scopes', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(0);
+    const hook = renderHook(() =>
+      useScopedProgressQueryInterval<number>(
+        (value) => value > 0,
+        (value) => value,
+      ),
+    );
+    const poll = (mode: string, data: number, revision = 0) =>
+      hook.result.current(mode)({
+        state: { data, error: revision ? new Error('offline') : null, errorUpdateCount: revision },
+      });
+    expect(poll('PHOTO', 1)).toBe(5000);
+    vi.setSystemTime(31000);
+    hook.rerender();
+    expect(poll('WORKS', 1)).toBe(5000);
+    expect(poll('PHOTO', 1)).toBe(10000);
+    expect(poll('TEMPORARY', 0)).toBe(false);
+    expect(poll('PHOTO', 1, 1)).toBe(5000);
+    expect(poll('MATERIAL', 1, 1)).toBe(5000);
+    expect(poll('PHOTO', 1, 2)).toBe(10000);
+    expect(poll('MATERIAL', 1, 1)).toBe(5000);
+    hook.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });
