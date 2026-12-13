@@ -16,6 +16,19 @@ import {
 
 contextBridge.exposeInMainWorld('sekerDesktop', {
   version: 1,
+  localCapturesSupported: ['darwin', 'win32'].includes(process.platform),
+  openLocalCaptures: () => ipcRenderer.invoke('desktop:open-local-captures'),
+  listLocalCaptures: () => ipcRenderer.invoke('desktop:list-local-captures'),
+  acknowledgePublishedCaptures: (receipts: { id: string; assetId: string }[]) =>
+    ipcRenderer.invoke('desktop:acknowledge-published-captures', receipts),
+  removeLocalCaptureCopy: (id: string) =>
+    ipcRenderer.invoke('desktop:remove-local-capture-copy', id),
+  dragLocalCapture: (id: string) => ipcRenderer.send('desktop:drag-local-capture', id),
+  onLocalCapturesChanged(listener: () => void) {
+    const handle = () => listener();
+    ipcRenderer.on('desktop:local-captures-changed', handle);
+    return () => ipcRenderer.removeListener('desktop:local-captures-changed', handle);
+  },
   getAppInfo(): Promise<{ version: string; platform: string }> {
     return ipcRenderer.invoke('desktop:app-info');
   },

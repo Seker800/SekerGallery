@@ -89,6 +89,8 @@ The portable executable requires no installation, elevation, Start Menu entry, d
 
 Unsigned macOS builds are only for local/internal validation. Public distribution requires Developer ID signing, notarization, stapling, checksums, and a clean-machine install/login/cache/clear/upgrade/rollback rehearsal.
 
+For a Mac installation that already has Screen Recording permission, compare the installed app's designated requirement with the upgrade candidate before replacing it. An ad hoc signature identifies a particular build by its code hash, so a new ad hoc build can invalidate an existing grant even while System Settings shows the old entry as enabled. Keep UI iteration in an isolated candidate. For regular upgrades, keep the same bundle identifier and use a stable Developer ID signing identity, then verify that the upgrade can still capture under the existing grant. A reset of the Screen Recording permission discards the grant and belongs to an explicit authorization recovery, never to routine installation.
+
 ## 2026-11-02 client 0.1.8 candidate
 
 The desktop client currently has no automatic updater. A server/web update does not replace an installed executable or its CSP. The connection controls now show the complete installed client version through a read-only bridge; older clients are explicitly identified as unable to report their version. A blocked WASM initialization reports that a client upgrade is required, while a missing device-local LUT reports the required import without silently changing the photo's edits.

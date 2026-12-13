@@ -8,17 +8,18 @@ export function useEaglePreviewNavigation(
   assets: EagleAssetListItem[],
   image: PreviewImage | null,
   onChange: (image: PreviewImage) => void,
+  resolvePreview = getEaglePreviewContentUrl,
 ) {
   return useMemo(() => {
     const images = assets.filter(
-      (asset) => asset.mimeType.startsWith('image/') && getEaglePreviewContentUrl(asset),
+      (asset) => asset.mimeType.startsWith('image/') && resolvePreview(asset),
     );
     const index = images.findIndex((asset) => asset.id === image?.assetId);
     const navigate = (target: EagleAssetListItem | undefined) =>
       target
         ? () => {
             onChange({
-              src: getEaglePreviewContentUrl(target)!,
+              src: resolvePreview(target)!,
               alt: target.displayName,
               assetId: target.id,
               motionSrc: getEagleLivePhotoContentUrl(target),
@@ -32,5 +33,5 @@ export function useEaglePreviewNavigation(
           next: navigate(images[index + 1]),
           position: { current: index + 1, total: images.length },
         };
-  }, [assets, image?.assetId, onChange]);
+  }, [assets, image?.assetId, onChange, resolvePreview]);
 }

@@ -13,7 +13,7 @@ import {
 } from './cache-process';
 import { connectionSettingsForServerUrl } from './connection-config';
 import { recoverConnection } from './connection-lifecycle';
-import { connectionPageUrl, normalizeDesktopLocale } from './desktop-locale';
+import { connectionPageUrl } from './desktop-locale';
 import { registerDesktopCapture } from './desktop-capture';
 import { DesktopContext } from './desktop-context';
 import { DesktopConnectionResolver } from './connection-resolver';
@@ -93,7 +93,6 @@ app.on('second-instance', () => {
 
 if (hasSingleInstanceLock)
   void app.whenReady().then(async () => {
-    ctx.desktopLocale = normalizeDesktopLocale(app.getLocale());
     const settings = new DesktopSettingsStore(app.getPath('userData'));
     const connectionSettings = new DesktopConnectionSettingsStore(
       app.getPath('userData'),
@@ -104,6 +103,7 @@ if (hasSingleInstanceLock)
     await connectCacheProcess();
 
     const currentSession = session.defaultSession;
+    currentSession.setUserAgent(currentSession.getUserAgent(), 'zh-CN,zh');
     ctx.browserSession = new DesktopBrowserSession(
       (url, init) => currentSession.fetch(url, init),
       () => ctx.serverUrl,
@@ -114,8 +114,12 @@ if (hasSingleInstanceLock)
         createDesktopConnectionProbe((url, init) => currentSession.fetch(url, init)),
       ),
     );
+    const capture = registerDesktopCapture(ctx, currentSession);
     const initialConnection = await ctx.connectionService.initialize();
-    if (initialConnection.active) ctx.serverUrl = initialConnection.active.url;
+    ctx.serverUrl =
+      initialConnection.active?.url ??
+      (await capture?.offlineOrigin(initialConnection.settings)) ??
+      ctx.serverUrl;
     const owner = new AuthenticatedOwner(() =>
       ctx.currentBrowserSession().fetch('/api/auth/me', {
         credentials: 'include',
@@ -163,32 +167,47 @@ if (hasSingleInstanceLock)
     ctx.clearPreparedOriginalDrags = registerOriginalDragIpc(ctx, owner, originalDragExporter);
     registerOriginalFileExportIpc(ctx, owner, originalDragExporter);
     registerNetworkOnlineIpc(ctx, owner);
-    registerDesktopCapture(ctx, currentSession);
-
     ctx.mediaController = createMediaController(ctx, owner);
     protocol.handle('sekereagle-media', (request) =>
-      handleMediaRequest(ctx, request.url, request.signal, request.headers.get('origin')),
+      new URL(request.url).hostname === 'capture'
+        ? (capture?.handleLocalMedia(request) ?? new Response(null, { status: 404 }))
+        : handleMediaRequest(ctx, request.url, request.signal, request.headers.get('origin')),
     );
     protocol.handle('sekereagle-app', (request) => handleAppRequest(request.url));
     createWindow(
       ctx,
       initialConnection.active ? ctx.serverUrl : connectionPageUrl(ctx.desktopLocale),
       owner,
+      capture?.ownsActivation() ||
+        process.argv.includes('--capture-background') ||
+        (app.isPackaged &&
+          process.platform === 'darwin' &&
+          app.getLoginItemSettings().wasOpenedAtLogin),
+      capture?.galleryLoaded,
     );
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (capture?.ownsActivation()) return;
+      if (ctx.mainWindow) {
+        ctx.mainWindow.show();
+      } else if (BrowserWindow.getAllWindows().length === 0) {
         const active = ctx.connectionService?.current()?.active;
-        createWindow(ctx, active ? active.url : connectionPageUrl(ctx.desktopLocale), owner);
+        createWindow(
+          ctx,
+          active ? active.url : connectionPageUrl(ctx.desktopLocale),
+          owner,
+          false,
+          capture?.galleryLoaded,
+        );
       }
     });
   });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (!['darwin', 'win32'].includes(process.platform)) app.quit();
 });
 
-app.on('before-quit', () => {
+app.on('will-quit', () => {
   ctx.shuttingDown = true;
   shutdownCache();
   ctx.clearPreparedOriginalDrags();

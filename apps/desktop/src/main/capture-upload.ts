@@ -13,8 +13,9 @@ export interface CaptureUpload {
   originalName: string;
   mimeType: 'image/png' | 'video/mp4';
   session?: UploadSession;
+  contentSha256?: string;
 }
-export type UploadResult = 'pending' | 'completed';
+export type UploadResult = 'pending' | { assetId: string };
 interface Part {
   partNumber: number;
   etag: string;
@@ -84,8 +85,13 @@ export async function uploadCapture(
       await saveSession();
       session = undefined;
     } else {
-      const status = await read<{ status: string; lastError?: string }>(response);
-      if (status.status === 'COMPLETED') return 'completed';
+      const status = await read<{ status: string; lastError?: string; eagleAssetId?: string }>(
+        response,
+      );
+      if (status.status === 'COMPLETED') {
+        if (!status.eagleAssetId) throw new Error('上传完成，但缺少图库资源编号。');
+        return { assetId: status.eagleAssetId };
+      }
       if (['ASSEMBLED', 'FINALIZING'].includes(status.status)) return 'pending';
       if (status.status === 'FAILED') throw new Error(status.lastError || '服务端未能处理截录屏。');
       if (status.status === 'ABORTED') {
@@ -96,15 +102,19 @@ export async function uploadCapture(
   }
   const resumed = !!session;
   if (!session) {
-    const hash = createHash('sha256');
-    for await (const chunk of createReadStream(filePath) as AsyncIterable<Buffer>)
-      hash.update(chunk);
+    let contentSha256 = item.contentSha256;
+    if (!contentSha256) {
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(filePath) as AsyncIterable<Buffer>)
+        hash.update(chunk);
+      contentSha256 = hash.digest('hex');
+    }
     session = await read<UploadSession>(
       await api('', {
         originalName: item.originalName,
         mimeType: item.mimeType,
         size: file.size,
-        contentSha256: hash.digest('hex'),
+        contentSha256,
       }),
     );
     if (!validSession(session)) throw new Error('服务端返回了无效的上传会话。');
@@ -154,5 +164,5 @@ export async function uploadCapture(
       parts: [...parts.values()].sort((a, b) => a.partNumber - b.partNumber),
     }),
   );
-  return result.assetId ? 'completed' : 'pending';
+  return result.assetId ? { assetId: result.assetId } : 'pending';
 }

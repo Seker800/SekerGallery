@@ -38,7 +38,12 @@ export function useEagleAssetPreview(scopeKey: string) {
     [scopeKey],
   );
   const open = useCallback(
-    (asset: EagleAssetListItem, context?: EagleAssetListItem[], stack = false) => {
+    (
+      asset: EagleAssetListItem,
+      context?: EagleAssetListItem[],
+      stack = false,
+      localSrc?: string,
+    ) => {
       if (stack || isCameraVideoMime(asset.mimeType)) {
         setSession({
           scope: scopeKey,
@@ -47,7 +52,7 @@ export function useEagleAssetPreview(scopeKey: string) {
         });
         return 'asset';
       }
-      const src = getEaglePreviewContentUrl(asset);
+      const src = localSrc ?? getEaglePreviewContentUrl(asset);
       if (!src) return undefined;
       setSession({
         scope: scopeKey,

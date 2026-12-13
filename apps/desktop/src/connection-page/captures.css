@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light dark;
+  font:
+    14px system-ui,
+    sans-serif;
+}
+body {
+  margin: 24px;
+}
+h1 {
+  font-size: 1.4rem;
+}
+main {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+.capture {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+.capture > :first-child {
+  width: 100%;
+  height: 108px;
+  object-fit: contain;
+}
+.capture span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.capture small {
+  opacity: 0.78;
+}
+dialog {
+  max-width: 92vw;
+  max-height: 92vh;
+}
+dialog img,
+dialog video {
+  display: block;
+  max-width: 85vw;
+  max-height: 75vh;
+  margin-top: 10px;
+}
+
+.tile {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}

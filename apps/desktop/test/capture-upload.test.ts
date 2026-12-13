@@ -32,7 +32,7 @@ it('uploads only to Temporary; storage never receives cookies and finalization c
     )
     .mockResolvedValueOnce(new Response(null, { headers: { etag: 'fixture-etag' } }))
     .mockResolvedValueOnce(Response.json({ status: 'ASSEMBLED' }))
-    .mockResolvedValueOnce(Response.json({ status: 'COMPLETED' }));
+    .mockResolvedValueOnce(Response.json({ status: 'COMPLETED', eagleAssetId: 'published-asset' }));
   vi.stubGlobal('fetch', fetch);
   try {
     await writeFile(file, 'sample');
@@ -49,7 +49,9 @@ it('uploads only to Temporary; storage never receives cookies and finalization c
     expect(calls[2]?.init?.headers).toBeUndefined();
     expect(calls[2]?.init?.redirect).toBe('error');
     expect(calls[3]?.path).toBe(`/api/temporary/uploads/${session.id}/complete`);
-    await expect(uploadCapture(file, { ...item, session }, auth, save)).resolves.toBe('completed');
+    await expect(uploadCapture(file, { ...item, session }, auth, save)).resolves.toEqual({
+      assetId: 'published-asset',
+    });
     expect(fetch).toHaveBeenCalledTimes(5);
   } finally {
     vi.unstubAllGlobals();

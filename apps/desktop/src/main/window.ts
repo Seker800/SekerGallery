@@ -24,6 +24,8 @@ export function createWindow(
   ctx: DesktopContext,
   initialUrl: string,
   owner: AuthenticatedOwner,
+  startHidden = false,
+  onGalleryLoad?: () => void,
 ): void {
   const window = new BrowserWindow({
     width: 1440,
@@ -93,7 +95,7 @@ export function createWindow(
     recoveryDialogOpen = false;
     if (choice === 1) window.webContents.reload();
   });
-  window.once('ready-to-show', () => window.show());
+  if (!startHidden) window.once('ready-to-show', () => window.show());
   window.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) ctx.librarySnapshot?.reset();
   });
@@ -115,6 +117,11 @@ export function createWindow(
       }
     },
   );
+  if (onGalleryLoad) {
+    window.webContents.on('did-finish-load', () => {
+      if (isAllowedAppNavigation(ctx.serverUrl, window.webContents.getURL())) onGalleryLoad();
+    });
+  }
   void window.loadURL(initialUrl);
 }
 

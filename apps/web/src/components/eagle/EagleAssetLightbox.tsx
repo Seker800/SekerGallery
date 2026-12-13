@@ -20,6 +20,7 @@ import { eaglePhotoEditLabel } from './EaglePhotoEditing';
 import styles from './EagleAssetLightbox.module.css';
 interface EagleAssetLightboxProps {
   asset: EagleAssetListItem;
+  localVideoSrc?: string;
   loading?: boolean;
   loadError?: string;
   onRetry?: () => void;
@@ -33,6 +34,7 @@ interface EagleAssetLightboxProps {
 }
 export function EagleAssetLightbox({
   asset,
+  localVideoSrc,
   onClose,
   onLocate,
   onEdit,
@@ -80,7 +82,7 @@ export function EagleAssetLightbox({
         collection={collection}
       />
     );
-  const videoUrl = getEagleVideoContentUrl(asset);
+  const videoUrl = localVideoSrc ?? getEagleVideoContentUrl(asset);
   return (
     <EagleViewerShell
       mobile={

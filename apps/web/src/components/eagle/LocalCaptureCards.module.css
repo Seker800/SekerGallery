@@ -1,0 +1,59 @@
+.card {
+  position: absolute;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: transparent;
+  cursor: grab;
+}
+
+.thumbnail {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: rgb(127 127 127 / 10%);
+}
+
+.name,
+.status {
+  overflow: hidden;
+  padding: 4px 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  max-width: calc(100% - 10px);
+  color: white;
+  background: rgb(0 0 0 / 76%);
+  border-radius: 4px;
+}
+
+.dialog {
+  max-width: 94vw;
+  max-height: 94vh;
+  padding: 12px;
+  border: none;
+  border-radius: 10px;
+  color: inherit;
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 68%);
+}
+
+.dialog img,
+.dialog video {
+  display: block;
+  max-width: 89vw;
+  max-height: 80vh;
+  margin-top: 8px;
+}

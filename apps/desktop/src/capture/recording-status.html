@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'"
+    />
+    <title>SekerGallery</title>
+    <link rel="stylesheet" href="recording-status.css" />
+    <script src="recording-status.js" defer></script>
+  </head>
+  <body>
+    <div id="outline" hidden aria-hidden="true"></div>
+    <div id="controls" hidden>
+      <span class="indicator" aria-hidden="true"></span>
+      <span id="status">录屏中</span>
+      <time id="timer">00:00</time>
+      <button id="stop" type="button">停止并保存</button>
+    </div>
+  </body>
+</html>

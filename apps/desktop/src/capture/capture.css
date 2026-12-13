@@ -27,7 +27,7 @@ body {
 #selection {
   position: fixed;
   box-shadow: 0 0 0 200vmax #07091185;
-  outline: 1px solid #8bafff;
+  outline: 2px solid #95cbff;
   touch-action: none;
 }
 #ink {
@@ -140,4 +140,148 @@ button:disabled {
 #color {
   width: 30px;
   padding: 0 2px;
+}
+
+[data-edge='n'],
+[data-edge='s'] {
+  left: calc(50% - 4px);
+  cursor: ns-resize;
+}
+[data-edge='n'] {
+  top: -5px;
+}
+[data-edge='s'] {
+  bottom: -5px;
+}
+[data-edge='w'],
+[data-edge='e'] {
+  top: calc(50% - 4px);
+  cursor: ew-resize;
+}
+[data-edge='w'] {
+  left: -5px;
+}
+[data-edge='e'] {
+  right: -5px;
+}
+
+#palette {
+  display: inline-flex;
+  gap: 5px;
+  padding-inline: 6px;
+}
+.swatch {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #ffffff55;
+}
+.swatch[aria-pressed='true'] {
+  outline: 2px solid #eee;
+  outline-offset: 2px;
+}
+#tools {
+  flex-wrap: wrap;
+  padding-inline-end: 6px;
+  border-inline-end: 1px solid #444a5b;
+}
+#size {
+  width: auto;
+}
+#tools button:not(.swatch) {
+  min-width: 28px;
+  font-size: 16px;
+}
+#magnifier,
+#text-mark {
+  position: fixed;
+  background: #1b1e27;
+  border: 1px solid #6c7487;
+  border-radius: 6px;
+  padding: 6px;
+}
+#magnifier {
+  pointer-events: none;
+  text-align: center;
+}
+#magnifier canvas {
+  display: block;
+  width: 110px;
+  height: 110px;
+  image-rendering: pixelated;
+}
+#magnifier::after {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  top: 56px;
+  left: 56px;
+  border: 1px solid #fff;
+}
+#pixel-value {
+  font: 12px monospace;
+  display: block;
+  padding-top: 4px;
+}
+#text-mark input {
+  width: 180px;
+  user-select: text;
+}
+
+#toolbar button svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+#toolbar button[aria-pressed='true']:not(.swatch) {
+  color: #d9e9ff;
+  background: #364c74;
+}
+
+#size-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#size-control #size {
+  width: 70px;
+  accent-color: #a5bfff;
+}
+
+#size-preview {
+  width: var(--preview-size, 5px);
+  height: var(--preview-size, 5px);
+  border-radius: 50%;
+  outline: 1px solid #ffffff45;
+}
+
+#size-value {
+  min-width: 36px;
+  font-variant-numeric: tabular-nums;
+}
+
+#finish,
+#capture-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#capture-mode {
+  border: 1px solid #6c7487;
+}
+
+#finish kbd {
+  font: inherit;
+  opacity: 0.75;
 }

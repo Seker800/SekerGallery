@@ -1,3 +1,9 @@
+import {
+  captureMediaUrl,
+  LocalCaptureCard,
+  LocalCapturePreview,
+  useLocalCaptureCards,
+} from './LocalCaptureCards';
 import { librarySendLabel } from '../../lib/library-labels';
 import { EagleTrashConfirmation } from './EagleTrashConfirmation';
 import { EagleConfirmationDialog } from './EagleConfirmationDialog';
@@ -1001,7 +1007,39 @@ export function SekerEaglePage({
       timelineTimeZone,
     ],
   );
-  const { containerRef: masonryRef, layout: masonryLayout } = useEagleMasonryLayout(assets, {
+  const localCaptures = useLocalCaptureCards(
+    libraryMode === 'TEMPORARY' && libraryView !== 'TRASH' ? storeScope : null,
+    assets,
+    search,
+    libraryView === 'ACTIVE' && !browserCursor && !activeFilterCount && !activeSmartFolderId,
+  );
+  const resolveCaptureSource = useCallback(
+    (assetId: string) => {
+      const capture = localCaptures.originals.get(assetId);
+      return capture ? captureMediaUrl(capture.id) : undefined;
+    },
+    [localCaptures.originals],
+  );
+  const resolveViewerPreview = useCallback(
+    (asset: EagleAssetListItem) =>
+      resolveCaptureSource(asset.id) ?? getEaglePreviewContentUrl(asset),
+    [resolveCaptureSource],
+  );
+  const layoutAssets = useMemo(
+    () =>
+      localCaptures.pending.size
+        ? [
+            ...Array.from(localCaptures.pending.keys(), (id) => ({
+              id,
+              width: null,
+              height: null,
+            })),
+            ...assets,
+          ]
+        : assets,
+    [assets, localCaptures.pending],
+  );
+  const { containerRef: masonryRef, layout: masonryLayout } = useEagleMasonryLayout(layoutAssets, {
     targetCardWidth: thumbnailSize,
     strategy: compact ? 'square' : isPhotoTimeline ? 'justified' : 'masonry',
     sectionKeys: timelineSectionKeys,
@@ -1093,6 +1131,7 @@ export function SekerEaglePage({
   const previewImageAsset = previewImageAssetId
     ? (previewAssetsById.get(previewImageAssetId) ?? null)
     : null;
+  const previewIsLocal = !!previewImageAssetId && !!resolveCaptureSource(previewImageAssetId);
   const previewCanHavePyramid = useMemo(
     () =>
       Boolean(
@@ -1104,7 +1143,9 @@ export function SekerEaglePage({
   const previewPyramidQuery = useQuery({
     queryKey: queryKeys.pyramid(imagePreview.previewImage?.assetId ?? 'none'),
     queryFn: ({ signal }) => getEaglePyramidDescriptor(imagePreview.previewImage!.assetId!, signal),
-    enabled: Boolean(imagePreview.previewImage?.assetId && previewCanHavePyramid),
+    enabled: Boolean(
+      imagePreview.previewImage?.assetId && previewCanHavePyramid && !previewIsLocal,
+    ),
     retry: false,
     // Re-read on each viewer open: the main process uses this real server response
     // as current evidence for direct tile reads. One request per open, not per tile.
@@ -1303,6 +1344,12 @@ export function SekerEaglePage({
     selectAsset,
     setAssetContextMenu,
     importFiles,
+    dragLocalOriginal: (assetId) => {
+      const local = localCaptures.originals.get(assetId);
+      if (!local) return false;
+      localCaptures.drag(local.id);
+      return true;
+    },
   });
   useEffect(() => {
     if (tagPicker) return undefined;
@@ -1376,7 +1423,14 @@ export function SekerEaglePage({
   });
   const openAssetPreview = (asset: EagleAssetListItem, context?: EagleAssetListItem[]) => {
     const items = context ?? (assetsById.has(asset.id) ? [] : [asset]);
-    if (imagePreview.open(asset, items, photoStacksByAsset.has(asset.id)) === 'image')
+    if (
+      imagePreview.open(
+        asset,
+        items,
+        photoStacksByAsset.has(asset.id),
+        resolveCaptureSource(asset.id),
+      ) === 'image'
+    )
       preloadEagleImageViewer();
   };
   const handleAssetDoubleClick = (asset: EagleAssetListItem) => {
@@ -1597,6 +1651,7 @@ export function SekerEaglePage({
     previewAssets,
     imagePreview.previewImage,
     imagePreview.setPreviewImage,
+    resolveViewerPreview,
   );
   useEffect(() => {
     const current = imagePreview.previewImage;
@@ -1604,8 +1659,15 @@ export function SekerEaglePage({
     const asset = assetsById.get(current.assetId);
     if (!asset) return;
     const motionSrc = getEagleLivePhotoContentUrl(asset);
-    if (current.motionSrc !== motionSrc) imagePreview.setPreviewImage({ ...current, motionSrc });
-  }, [assetsById, imagePreview.previewImage, imagePreview.setPreviewImage]);
+    const localSrc = resolveCaptureSource(asset.id);
+    const src =
+      localSrc ??
+      (current.src.startsWith('sekereagle-media://capture/')
+        ? (getEaglePreviewContentUrl(asset) ?? current.src)
+        : current.src);
+    if (current.motionSrc !== motionSrc || current.src !== src)
+      imagePreview.setPreviewImage({ ...current, motionSrc, src });
+  }, [assetsById, imagePreview.previewImage, imagePreview.setPreviewImage, resolveCaptureSource]);
   const showAssetsForTag = (tagId: string) => {
     changeLibraryView('ACTIVE');
     setQuickFilters({ ...createEmptyEagleQuickFilterState(), manualTagIds: [tagId] });
@@ -2622,7 +2684,7 @@ export function SekerEaglePage({
                     )}
                     {!assetsQuery.isLoading &&
                     !assetsQuery.isError &&
-                    assets.length === 0 &&
+                    layoutAssets.length === 0 &&
                     activeSmartFolder?.semanticState &&
                     !activeSmartFolder.semanticState.hasResults &&
                     activeSmartFolder.semanticState.status !== 'READY' ? (
@@ -2634,7 +2696,7 @@ export function SekerEaglePage({
                     ) : null}
                     {!assetsQuery.isLoading &&
                       !assetsQuery.isError &&
-                      assets.length === 0 &&
+                      layoutAssets.length === 0 &&
                       !(
                         activeSmartFolder?.semanticState &&
                         !activeSmartFolder.semanticState.hasResults &&
@@ -2702,12 +2764,24 @@ export function SekerEaglePage({
                         </h2>
                       ))}
                       {visibleMasonryItems.map((masonryItem) => {
+                        const local = localCaptures.pending.get(masonryItem.id);
+                        if (local)
+                          return (
+                            <LocalCaptureCard
+                              key={local.id}
+                              item={local}
+                              layout={masonryItem}
+                              open={localCaptures.open}
+                              drag={localCaptures.drag}
+                            />
+                          );
                         const asset = assetsById.get(masonryItem.id);
                         if (!asset) return null;
                         return (
                           <EagleAssetCard
                             key={asset.id}
                             asset={asset}
+                            localOriginal={localCaptures.originals.get(asset.id)}
                             favorite={libraryMode === 'PHOTO' && isLibraryFavorite(asset)}
                             stack={photoStacksByCover.get(asset.id)}
                             selected={selectedAssetSet.has(asset.id)}
@@ -2724,6 +2798,12 @@ export function SekerEaglePage({
                         );
                       })}
                     </div>
+                    {localCaptures.preview && (
+                      <LocalCapturePreview
+                        item={localCaptures.preview}
+                        close={localCaptures.close}
+                      />
+                    )}
                     <div ref={pageSentinelRef} className={styles.pageSentinel} aria-hidden="true" />
                     {assetsQuery.isFetchingNextPage && (
                       <div className={styles.pageLoading}>{t('正在加载更多素材…')}</div>
@@ -3540,6 +3620,7 @@ export function SekerEaglePage({
         previewAsset && (
           <EagleAssetLightbox
             asset={previewAsset}
+            localVideoSrc={resolveCaptureSource(previewAsset.id)}
             onEdit={libraryView === 'TRASH' ? undefined : openPhotoEditor}
             onLocate={libraryView === 'TRASH' ? undefined : assetLocator.locate}
             onClose={imagePreview.closePreview}
@@ -3552,7 +3633,7 @@ export function SekerEaglePage({
           readOnly={libraryView === 'TRASH'}
           image={imagePreview.previewImage}
           loadingPlaceholder={
-            previewImageAsset ? (
+            previewImageAsset && !previewIsLocal ? (
               <CachedEagleAssetThumbnail
                 asset={previewImageAsset}
                 loadService={thumbnailLoadService}
@@ -3562,10 +3643,14 @@ export function SekerEaglePage({
           }
           subtitle={previewImageAsset ? eagleViewerMetadata(previewImageAsset) : undefined}
           navigation={previewNavigation}
-          descriptor={previewPyramidQuery.data}
-          previewLimited={previewImageAsset ? eaglePreviewIsLimited(previewImageAsset) : false}
+          descriptor={previewIsLocal ? undefined : previewPyramidQuery.data}
+          previewLimited={
+            previewImageAsset && !previewIsLocal ? eaglePreviewIsLimited(previewImageAsset) : false
+          }
           highResolutionSrc={
-            previewImageAsset ? getEagleViewerHighResolutionUrl(previewImageAsset) : undefined
+            previewImageAsset && !previewIsLocal
+              ? getEagleViewerHighResolutionUrl(previewImageAsset)
+              : undefined
           }
           editLabel={previewImageAsset ? eaglePhotoEditLabel(previewImageAsset) : undefined}
           onEdit={

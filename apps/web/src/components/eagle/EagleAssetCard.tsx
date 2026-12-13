@@ -1,3 +1,5 @@
+import type { DesktopLocalCapture } from '../../lib/media-resolver';
+import { LocalCaptureThumbnail } from './LocalCaptureCards';
 import type { LibraryMode } from '@sekereagle/library-core';
 import { memo, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { IconCheck, IconLock } from '@tabler/icons-react';
@@ -32,6 +34,7 @@ export interface AssetCardActions {
 interface EagleAssetCardProps {
   asset: EagleAssetListItem;
   stack?: EaglePhotoStack;
+  localOriginal?: DesktopLocalCapture;
   favorite?: boolean;
   selected: boolean;
   disabled: boolean;
@@ -48,6 +51,7 @@ interface EagleAssetCardProps {
 function EagleAssetCardView({
   asset,
   stack,
+  localOriginal,
   favorite,
   selected,
   disabled,
@@ -98,13 +102,17 @@ function EagleAssetCardView({
         {(selectionMode || batchSelection) && (
           <span className={styles.selectionMark}>{selected && <IconCheck size={13} />}</span>
         )}
-        <EagleAssetThumbnail
-          asset={asset}
-          scheduler={scheduler}
-          loadService={loadService}
-          order={layout ? -layout.top : 0}
-          displayWidth={Math.ceil(layout?.width ?? 0)}
-        />
+        {localOriginal ? (
+          <LocalCaptureThumbnail item={localOriginal} />
+        ) : (
+          <EagleAssetThumbnail
+            asset={asset}
+            scheduler={scheduler}
+            loadService={loadService}
+            order={layout ? -layout.top : 0}
+            displayWidth={Math.ceil(layout?.width ?? 0)}
+          />
+        )}
         {asset.lifecycleStatus !== 'READY' && (
           <span
             className={styles.processing}

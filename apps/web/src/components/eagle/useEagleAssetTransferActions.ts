@@ -26,6 +26,7 @@ export function useEagleAssetTransferActions(options: {
   selectAsset: (assetId: string, gesture: EagleSelectionGesture) => void;
   setAssetContextMenu: (position: TransferContextMenu | null) => void;
   importFiles: (files: File[]) => void | Promise<void>;
+  dragLocalOriginal?: (assetId: string) => boolean;
 }) {
   const {
     libraryMode,
@@ -39,6 +40,7 @@ export function useEagleAssetTransferActions(options: {
     selectAsset,
     setAssetContextMenu,
     importFiles,
+    dragLocalOriginal,
   } = options;
 
   const dragDepthRef = useRef(0);
@@ -167,6 +169,7 @@ export function useEagleAssetTransferActions(options: {
     if (!selectedAssetIds.includes(assetId)) selectAsset(assetId, 'single');
     setAssetContextMenu(null);
     setOriginalFileError(null);
+    if (assetIds.length === 1 && dragLocalOriginal?.(assetId)) return;
     assetDragSession.begin(assetIds);
   };
 

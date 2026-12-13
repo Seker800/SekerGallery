@@ -26,8 +26,21 @@ export type DesktopMediaRequest = (
       y: number;
     }
 ) & { libraryMode?: LibraryMode };
+export interface DesktopLocalCapture {
+  id: string;
+  name: string;
+  mimeType: 'image/png' | 'video/mp4';
+  assetId: string | null;
+  acknowledged: boolean;
+  failed: boolean;
+}
+
 export interface SekerDesktopBridge {
   readonly version: 1;
+  listLocalCaptures?(): Promise<DesktopLocalCapture[]>;
+  acknowledgePublishedCaptures?(receipts: { id: string; assetId: string }[]): Promise<void>;
+  dragLocalCapture?(id: string): void;
+  onLocalCapturesChanged?(listener: () => void): () => void;
   getAppInfo?(): Promise<{ version: string; platform: string }>;
   prepareLibraryAssetDrag?(input: {
     assetIds: string[];
@@ -221,7 +234,7 @@ function resolveMediaRequest(
   if (resolved !== canonicalDesktopUrl(scoped)) throw new Error(t('桌面媒体地址未通过能力校验。'));
   return resolved;
 }
-function desktopBridge(): SekerDesktopBridge | null {
+export function desktopBridge(): SekerDesktopBridge | null {
   const candidate = (
     globalThis as {
       sekerDesktop?: Partial<SekerDesktopBridge>;

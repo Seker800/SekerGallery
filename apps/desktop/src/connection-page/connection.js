@@ -76,6 +76,7 @@ const messages = {
     cannotConnect: '无法连接素材库',
     autoRetryDescription: '正在自动重试。连接恢复后会自动打开图库。',
     retryNow: '立即重试',
+    openLocalCaptures: '打开本机「临时」',
     checkConnectionSettings: '检查连接设置',
     connected: '已连接素材库',
     connectionSettings: '连接设置',
@@ -208,6 +209,7 @@ const messages = {
     autoRetryDescription:
       'Retrying automatically. The library will open when the connection returns.',
     retryNow: 'Retry now',
+    openLocalCaptures: 'Open local Temporary',
     checkConnectionSettings: 'Check connection settings',
     connected: 'Connected to the library',
     connectionSettings: 'Connection settings',
@@ -302,6 +304,14 @@ document.querySelector('#show-connection-settings').addEventListener('click', ()
   connectionDetails.open = true;
   connectionDetails.scrollIntoView({ behavior: 'smooth' });
 });
+const localCapturesButton = document.querySelector('#open-local-captures');
+if (bridge.localCapturesSupported) {
+  localCapturesButton.hidden = false;
+  localCapturesButton.addEventListener(
+    'click',
+    () => void bridge.openLocalCaptures().catch(() => undefined),
+  );
+}
 retryButton.addEventListener('click', () => void retryConnection());
 window.addEventListener('online', () => void retryConnection());
 resetButton.addEventListener('click', () => {
