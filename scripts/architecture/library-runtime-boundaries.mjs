@@ -45,6 +45,22 @@ function dependency(node) {
     return node.arguments[0];
 }
 
+// Only syntax belongs to a tree. Re-evaluate every fact against the current
+// provider registry and path even when the importing source is unchanged.
+const runtimeFacts = new WeakMap();
+function runtimeNodes(tree) {
+  const cached = runtimeFacts.get(tree);
+  if (cached) return cached;
+  const facts = [];
+  walk(tree, (node) => {
+    const specifier = dependency(node);
+    if (specifier || ts.isClassDeclaration(node) || ts.isConstructorDeclaration(node))
+      facts.push({ node, specifier });
+  });
+  runtimeFacts.set(tree, facts);
+  return facts;
+}
+
 /** Checks dependency and ownership facts, independently of component/file sizes. */
 export function checkRuntimeBoundaries(sources, parsedTrees = new Map()) {
   const errors = [];
@@ -246,7 +262,7 @@ export function checkRuntimeBoundaries(sources, parsedTrees = new Map()) {
         ? (nestNames.get(item.expression.expression.getText(tree)) ??
           item.expression.expression.getText(tree))
         : '';
-    walk(tree, (node) => {
+    for (const { node, specifier } of runtimeNodes(tree)) {
       if (
         file.startsWith('apps/api/src/eagle/') &&
         ts.isClassDeclaration(node) &&
@@ -279,8 +295,7 @@ export function checkRuntimeBoundaries(sources, parsedTrees = new Map()) {
               'Mode injection must be required; no optional/default MATERIAL fallback.',
             );
         }
-      const specifier = dependency(node);
-      if (!specifier || !ts.isStringLiteral(specifier)) return;
+      if (!specifier || !ts.isStringLiteral(specifier)) continue;
       const spec = specifier.text,
         target = spec.startsWith('.')
           ? posix.normalize(posix.join(posix.dirname(file), spec))
@@ -315,7 +330,7 @@ export function checkRuntimeBoundaries(sources, parsedTrees = new Map()) {
           'runtime-boundary',
           `Dependency ${spec} crosses its runtime or ownership boundary.`,
         );
-    });
+    }
   }
   return errors;
 }

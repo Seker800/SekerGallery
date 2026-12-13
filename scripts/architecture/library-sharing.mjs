@@ -382,8 +382,107 @@ function checkOperationsBackground(file, tree, report) {
   if (constructed.size !== required.length || !bothModes || !started) reject();
 }
 
-/** Structural contracts, not a claim to prove arbitrary program equivalence. */
+// Only file-local rules are reusable. Composition and runtime boundaries always
+// run against the complete current set, including file removals.
+function analyzeSource(file, source) {
+  const errors = [];
+  const report = (file, rule, message) => errors.push({ file, rule, message });
+  const tree = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+
+  checkDatabaseBatchBudget(file, tree, report);
+  checkOperationsBackground(file, tree, report);
+  for (const error of tree.parseDiagnostics) {
+    report(file, 'parse-error', ts.flattenDiagnosticMessageText(error.messageText, ' '));
+  }
+  if (file.startsWith('apps/web/src/') || file.startsWith('packages/library-core/src/')) {
+    walk(tree, (node) => {
+      const dependency =
+        ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
+          ? node.moduleSpecifier
+          : ts.isCallExpression(node) &&
+              (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+                node.expression.getText(tree) === 'require')
+            ? node.arguments[0]
+            : undefined;
+      if (
+        dependency &&
+        ts.isStringLiteral(dependency) &&
+        /(?:library-persistence|@prisma\/client)/.test(dependency.text)
+      )
+        report(
+          file,
+          'server-persistence-boundary',
+          'Browser and pure library-core must not depend on database persistence.',
+        );
+    });
+  }
+  const isShared =
+    file.startsWith('apps/web/src/components/eagle/') || file.startsWith('apps/api/src/eagle/');
+  if (isShared && file !== page)
+    walk(tree, (node) => {
+      const dependency =
+        ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
+          ? node.moduleSpecifier
+          : ts.isCallExpression(node) &&
+              (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+                node.expression.getText(tree) === 'require')
+            ? node.arguments[0]
+            : undefined;
+      if (
+        dependency &&
+        ts.isStringLiteral(dependency) &&
+        /(?:^|\/)photos(?:\/|$)|photo-management-api/.test(dependency.text)
+      ) {
+        report(
+          file,
+          'dependency-direction',
+          'Shared core cannot depend on photography extensions; compose them at the workspace boundary.',
+        );
+      }
+    });
+  if (neutralCore.includes(file))
+    walk(tree, (node) => {
+      if (
+        ts.isStringLiteral(node) &&
+        ['PHOTO', 'MATERIAL'].includes(node.text) &&
+        !ts.isLiteralTypeNode(node.parent) &&
+        !isPresentationLabel(node)
+      ) {
+        report(
+          file,
+          'mode-neutral-core',
+          'Shared layout, renderer, viewer and filter state must stay mode-neutral.',
+        );
+      }
+    });
+  return { tree, errors };
+}
+
+export function createLibrarySharingChecker() {
+  const cache = new Map();
+  return (sources) => {
+    for (const file of cache.keys()) if (!sources.has(file)) cache.delete(file);
+    return checkSources(sources, (file, source) => {
+      const previous = cache.get(file);
+      if (previous?.tree.text === source) return previous;
+      const analysis = analyzeSource(file, source);
+      cache.set(file, analysis);
+      return analysis;
+    });
+  };
+}
+
 export function checkLibrarySharing(sources) {
+  return checkSources(sources, analyzeSource);
+}
+
+function checkSources(sources, analyze) {
   const errors = [];
   const report = (file, rule, message) => errors.push({ file, rule, message });
   // Browser adapters cannot grow a second pixel/crop/watermark implementation.
@@ -424,80 +523,9 @@ export function checkLibrarySharing(sources) {
   }
   for (const [file, source] of sources) {
     if (!/\.tsx?$/.test(file)) continue;
-    const tree = ts.createSourceFile(
-      file,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-      file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-    );
-    trees.set(file, tree);
-    checkDatabaseBatchBudget(file, tree, report);
-    checkOperationsBackground(file, tree, report);
-    for (const error of tree.parseDiagnostics) {
-      report(file, 'parse-error', ts.flattenDiagnosticMessageText(error.messageText, ' '));
-    }
-    if (file.startsWith('apps/web/src/') || file.startsWith('packages/library-core/src/')) {
-      walk(tree, (node) => {
-        const dependency =
-          ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
-            ? node.moduleSpecifier
-            : ts.isCallExpression(node) &&
-                (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-                  node.expression.getText(tree) === 'require')
-              ? node.arguments[0]
-              : undefined;
-        if (
-          dependency &&
-          ts.isStringLiteral(dependency) &&
-          /(?:library-persistence|@prisma\/client)/.test(dependency.text)
-        )
-          report(
-            file,
-            'server-persistence-boundary',
-            'Browser and pure library-core must not depend on database persistence.',
-          );
-      });
-    }
-    const isShared =
-      file.startsWith('apps/web/src/components/eagle/') || file.startsWith('apps/api/src/eagle/');
-    if (isShared && file !== page)
-      walk(tree, (node) => {
-        const dependency =
-          ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
-            ? node.moduleSpecifier
-            : ts.isCallExpression(node) &&
-                (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-                  node.expression.getText(tree) === 'require')
-              ? node.arguments[0]
-              : undefined;
-        if (
-          dependency &&
-          ts.isStringLiteral(dependency) &&
-          /(?:^|\/)photos(?:\/|$)|photo-management-api/.test(dependency.text)
-        ) {
-          report(
-            file,
-            'dependency-direction',
-            'Shared core cannot depend on photography extensions; compose them at the workspace boundary.',
-          );
-        }
-      });
-    if (neutralCore.includes(file))
-      walk(tree, (node) => {
-        if (
-          ts.isStringLiteral(node) &&
-          ['PHOTO', 'MATERIAL'].includes(node.text) &&
-          !ts.isLiteralTypeNode(node.parent) &&
-          !isPresentationLabel(node)
-        ) {
-          report(
-            file,
-            'mode-neutral-core',
-            'Shared layout, renderer, viewer and filter state must stay mode-neutral.',
-          );
-        }
-      });
+    const analysis = analyze(file, source);
+    trees.set(file, analysis.tree);
+    errors.push(...analysis.errors);
   }
   for (const [file, required] of Object.entries(composition)) {
     const tree = trees.get(file);

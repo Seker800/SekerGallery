@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { checkLibrarySharing, readLibrarySources } from './library-sharing.mjs';
+import {
+  checkLibrarySharing as checkOnce,
+  createLibrarySharingChecker,
+  readLibrarySources,
+} from './library-sharing.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const baseline = readLibrarySources(root);
+const checkLibrarySharing = createLibrarySharingChecker();
 const page = 'apps/web/src/components/eagle/SekerEaglePage.tsx';
 const card = 'apps/web/src/components/eagle/EagleAssetCard.tsx';
 const photoModule = 'apps/api/src/photos/photo-library.module.ts';
@@ -519,4 +524,21 @@ test('additional library assembly is a required shared entry', () => {
       (error) => error.file === file && error.rule === 'required-source',
     ),
   );
+});
+
+test('incremental checks track edits, deletions and restoration just like a cold check', () => {
+  const check = createLibrarySharingChecker();
+  const sources = new Map([[card, 'export const value = 1;']]);
+  const original = check(sources);
+  assert.deepEqual(original, checkOnce(sources));
+  sources.set(card, 'export const value = ;');
+  const broken = check(sources);
+  assert.ok(broken.some((error) => error.file === card && error.rule === 'parse-error'));
+  assert.deepEqual(check(sources), checkOnce(sources));
+  sources.delete(card);
+  assert.ok(
+    check(sources).some((error) => error.file === card && error.rule === 'required-source'),
+  );
+  sources.set(card, 'export const value = 1;');
+  assert.deepEqual(check(sources), original);
 });
