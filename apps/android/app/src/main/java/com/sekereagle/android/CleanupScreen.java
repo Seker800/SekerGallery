@@ -67,6 +67,7 @@ final class CleanupScreen extends ScrollView {
     this.session = session;
     if (!session.scope.isEmpty() && !session.scope.equals(scope)) session.clear();
     filterDays = knownFilter(session.filterDays);
+    includeDeleted = settings.flag(scope, BackupSettings.CLEANUP_INCLUDE_DELETED, true);
     plan = new ArrayList<>(session.plan);
     LinearLayout panel = Ui.panel(activity);
     addView(panel);
@@ -76,7 +77,7 @@ final class CleanupScreen extends ScrollView {
     status = Ui.text(activity, "保留备份，腾出手机空间", 23);
     card.addView(status);
     Ui.space(card, 12);
-    detail = Ui.muted(activity, "检查所选备份目录，只有服务器仍有备份且手机文件未变化的原文件才会列入清理。", 14);
+    detail = Ui.muted(activity, "检查备份记录和手机原文件，按所选条件列出可清理的文件。", 14);
     card.addView(detail);
     Ui.space(card, 18);
     TextView filterLabel = Ui.muted(activity, "只释放", 13);
@@ -126,6 +127,7 @@ final class CleanupScreen extends ScrollView {
     card.addView(cancel, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44)));
     CheckBox includeDeletedBox = new CheckBox(activity);
     includeDeletedBox.setText("也清理服务器已删除的原图");
+    includeDeletedBox.setTag("cleanup-include-deleted");
     includeDeletedBox.setChecked(includeDeleted);
     includeDeletedBox.setOnCheckedChangeListener(
         (button, checked) -> {
@@ -134,6 +136,7 @@ final class CleanupScreen extends ScrollView {
             return;
           }
           includeDeleted = checked;
+          settings.setFlag(scope, BackupSettings.CLEANUP_INCLUDE_DELETED, checked);
           plan = new ArrayList<>();
           session.plan = new ArrayList<>();
           planConfirmed = false;

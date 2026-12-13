@@ -137,14 +137,14 @@ final class BackupJournal extends SQLiteOpenHelper implements BackupEngine.Store
             + " WHERE scope=old.scope; END");
   }
 
-  boolean scanCompleted(String scope, String key, String fingerprint) {
+  String completedScanFingerprint(String scope, String key) {
     try (Cursor cursor =
         getReadableDatabase()
             .rawQuery(
-                "SELECT 1 FROM scan_progress WHERE scope=? AND key=? AND fingerprint=? AND"
+                "SELECT fingerprint FROM scan_progress WHERE scope=? AND key=? AND"
                     + " result IN ('UPLOADED','SKIPPED','PENDING')",
-                new String[] {scope, key, fingerprint})) {
-      return cursor.moveToFirst();
+                new String[] {scope, key})) {
+      return cursor.moveToFirst() ? cursor.getString(0) : null;
     }
   }
 

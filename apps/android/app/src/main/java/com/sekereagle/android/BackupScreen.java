@@ -93,6 +93,17 @@ final class BackupScreen extends ScrollView {
     LinearLayout folders = Ui.card(activity, panel);
     toggle(
         folders,
+        "仅备份有摄影信息的照片",
+        "开启后跳过无相机信息的图片和视频；关闭后按下方所选范围备份",
+        BackupSettings.CAMERA_PHOTOS_ONLY,
+        true,
+        value -> {
+          if (!scope.equals(settings.active())) return;
+          activity.cancelBackup();
+          settings.setFlag(scope, BackupSettings.CAMERA_PHOTOS_ONLY, value);
+        });
+    toggle(
+        folders,
         "备份全部照片和视频",
         "包含新增相册及下载图片；未收录的 RAW 仍需授权目录",
         "allMedia",

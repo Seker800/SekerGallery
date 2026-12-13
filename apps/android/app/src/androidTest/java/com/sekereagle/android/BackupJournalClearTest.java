@@ -32,8 +32,8 @@ public final class BackupJournalClearTest {
 
       journal.clearFailures(scope);
 
-      assertTrue(journal.scanCompleted(scope, "PHOTO:done", "1:1"));
-      assertTrue(journal.scanCompleted(scope, "PHOTO:skip", "2:2"));
+      assertEquals("1:1", journal.completedScanFingerprint(scope, "PHOTO:done"));
+      assertEquals("2:2", journal.completedScanFingerprint(scope, "PHOTO:skip"));
       assertEquals(0, journal.failures(scope).size());
       assertNull(journal.load(scope + ":PHOTO:terminal"));
       assertNotNull(journal.load(scope + ":PHOTO:confirmed"));
@@ -65,7 +65,7 @@ public final class BackupJournalClearTest {
           scope, "PHOTO:fail", "10:20", "content://x", "x.jpg", "PHOTO", 10, 20, false, "oops");
       journal.saveScanState(scope, 42, 100, 100, "hash");
       assertTrue(journal.contains(scope + ":PHOTO:" + confirmed.hash + ":10"));
-      assertTrue(journal.scanCompleted(scope, "PHOTO:key", "10:20"));
+      assertEquals("10:20", journal.completedScanFingerprint(scope, "PHOTO:key"));
       assertEquals(1, journal.failures(scope).size());
 
       journal.clearRun(scope);
@@ -73,7 +73,7 @@ public final class BackupJournalClearTest {
       assertNull(journal.load(scope + ":PHOTO:terminal"));
       assertNotNull(journal.load(scope + ":PHOTO:confirmed"));
       assertTrue(journal.contains(scope + ":PHOTO:" + confirmed.hash + ":10"));
-      assertFalse(journal.scanCompleted(scope, "PHOTO:key", "10:20"));
+      assertNull(journal.completedScanFingerprint(scope, "PHOTO:key"));
       assertEquals(0, journal.failures(scope).size());
       assertEquals(0, journal.scanCounts(scope)[0]);
       assertArrayEquals(new long[] {-1, 0, 0}, journal.scanState(scope));

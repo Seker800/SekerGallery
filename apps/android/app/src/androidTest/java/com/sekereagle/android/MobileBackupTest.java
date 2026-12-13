@@ -104,9 +104,64 @@ public final class MobileBackupTest {
     path = "Pictures/SekerEagleTest-" + UUID.randomUUID() + "/";
     settings.rules(scope, new JSONArray());
     settings.setFlag(scope, "allMedia", false);
+    settings.setFlag(scope, BackupSettings.CAMERA_PHOTOS_ONLY, false);
     try (BackupJournal journal = new BackupJournal(context)) {
       journal.forget(scope);
     }
+  }
+
+  @Test
+  public void cameraFilterKeepsModelOnlyPhotoAndReconsidersSkippedFilesWhenDisabled()
+      throws Exception {
+    settings.setFlag(scope, BackupSettings.CAMERA_PHOTOS_ONLY, true);
+    Uri screenshot = uniqueImage("screenshot.png");
+    File jpeg = File.createTempFile("camera-model", ".jpg", context.getCacheDir());
+    Uri photo;
+    try {
+      Bitmap bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888);
+      try (OutputStream output = new FileOutputStream(jpeg)) {
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output);
+      } finally {
+        bitmap.recycle();
+      }
+      android.media.ExifInterface exif = new android.media.ExifInterface(jpeg.getPath());
+      exif.setAttribute(android.media.ExifInterface.TAG_MODEL, "Camera " + UUID.randomUUID());
+      exif.saveAttributes();
+      photo = media("camera.jpg", "image/jpeg", java.nio.file.Files.readAllBytes(jpeg.toPath()), true);
+    } finally {
+      java.nio.file.Files.deleteIfExists(jpeg.toPath());
+    }
+    BackupScreen.addRule(settings, scope, "media", path);
+    runScan();
+    assertTrue(exists(photo, "photos"));
+    assertFalse(exists(screenshot, "photos"));
+    getInstrumentation().runOnMainSync(() -> {
+      activity.show("backup");
+      android.widget.CompoundButton filter = activity.findViewById(android.R.id.content)
+          .findViewWithTag("backup-" + BackupSettings.CAMERA_PHOTOS_ONLY);
+      assertTrue(filter.isChecked());
+      filter.performClick();
+      assertFalse(filter.isChecked());
+    });
+    runScan();
+    assertTrue(exists(screenshot, "photos"));
+  }
+
+  @Test
+  public void cleanupIncludesDeletedByDefaultAndRemembersTheCheckboxOnReentry() {
+    getInstrumentation().runOnMainSync(() -> {
+      activity.show("cleanup");
+      android.widget.CheckBox first = cleanupCheckbox();
+      assertTrue(first.isChecked());
+      first.performClick();
+      activity.show("backup");
+      activity.show("cleanup");
+      assertFalse(cleanupCheckbox().isChecked());
+    });
+  }
+
+  private android.widget.CheckBox cleanupCheckbox() {
+    return activity.findViewById(android.R.id.content).findViewWithTag("cleanup-include-deleted");
   }
 
   @Test

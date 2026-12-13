@@ -16,6 +16,8 @@ import org.json.JSONObject;
 
 /** Only app-private configuration; credentials are encrypted with a non-exportable device key. */
 final class BackupSettings {
+  static final String CAMERA_PHOTOS_ONLY = "cameraPhotosOnly";
+  static final String CLEANUP_INCLUDE_DELETED = "cleanupIncludeDeleted";
 
   private final SharedPreferences preferences;
 

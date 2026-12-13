@@ -194,7 +194,8 @@ final class MediaCatalog {
       String type = rule.optString("type");
       String path = rule.optString("path");
       String mode = rule.optString("mode");
-      if (path.isEmpty() || !(mode.equals("PHOTO") || mode.equals("MATERIAL"))) continue;
+      if ((path.isEmpty() && !type.equals("media"))
+          || !(mode.equals("PHOTO") || mode.equals("MATERIAL"))) continue;
       boolean matches =
           item.document
               ? type.equals("tree") && item.uri.toString().startsWith(path)

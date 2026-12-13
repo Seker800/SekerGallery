@@ -360,6 +360,7 @@ public final class BackupService extends Service {
       wake.acquire(30 * 60 * 1000L);
       wakeUntil = SystemClock.elapsedRealtime() + 25 * 60 * 1000L;
       JSONArray rules = settings.scanRules(scope);
+      boolean cameraPhotosOnly = settings.flag(scope, BackupSettings.CAMERA_PHOTOS_ONLY, true);
       if (rules.length() == 0) throw new Hold("请先选择备份目录");
       if (BackupPermissionPolicy.requiresCompleteMediaAccess(mediaRuleCount(rules))
           && !hasMediaPermission()) throw new Hold("请授予完整的照片和视频访问权限，避免备份遗漏");
@@ -437,7 +438,8 @@ public final class BackupService extends Service {
       }
       long scanStarted = System.currentTimeMillis() / 1000;
       long[] state = store.scanState(scope);
-      String rulesHash = com.sekereagle.android.core.BackupPolicy.digest(rules.toString());
+      String rulesHash =
+          com.sekereagle.android.core.BackupPolicy.digest(rules + "\n" + cameraPhotosOnly);
       boolean rulesChanged = !rulesHash.equals(store.scanRulesHash(scope));
       boolean full =
           rulesChanged
@@ -455,10 +457,16 @@ public final class BackupService extends Service {
             if (!visitedKeys.add(fileKey)) return;
             if (retriedKeys.contains(fileKey)) return;
             if (item.modified > 0) {
+              String completed = store.completedScanFingerprint(scope, fileKey);
+              if (cameraPhotosOnly
+                  && cameraFilterFingerprint(fingerprint).equals(completed)) {
+                countRun("SKIPPED");
+                return;
+              }
               String engineKey =
                   BackupEngine.fileKey(
                       scope, mode, item.uri.toString(), item.size, item.modified);
-              if (store.scanCompleted(scope, fileKey, fingerprint)) {
+              if (fingerprint.equals(completed)) {
                 BackupEngine.Checkpoint checkpoint = store.load(engineKey);
                 if (checkpoint != null
                     && checkpoint.uploaded
@@ -502,6 +510,7 @@ public final class BackupService extends Service {
                 api,
                 checkers,
                 tracker,
+                cameraPhotosOnly,
                 item,
                 mode,
                 fileKey,
@@ -530,6 +539,7 @@ public final class BackupService extends Service {
             api,
             checkers,
             tracker,
+            cameraPhotosOnly,
             retry.item,
             retry.mode,
             retry.fileKey,
@@ -707,6 +717,7 @@ public final class BackupService extends Service {
       ApiClient api,
       Map<String, ContentCheckBatcher> checkers,
       IngestionTracker tracker,
+      boolean cameraPhotosOnly,
       MediaCatalog.Item item,
       String mode,
       String fileKey,
@@ -722,6 +733,7 @@ public final class BackupService extends Service {
                 api,
                 checkers.get(mode),
                 tracker,
+                cameraPhotosOnly,
                 item,
                 mode,
                 fileKey,
@@ -732,12 +744,25 @@ public final class BackupService extends Service {
         });
   }
 
+  private static String cameraFilterFingerprint(String fingerprint) {
+    // A skipped file becomes eligible again when the filter is off or the local version changes.
+    return "camera-filter:" + fingerprint;
+  }
+
+  private boolean isCameraPhoto(MediaCatalog catalog, MediaCatalog.Item item) throws Exception {
+    if (!item.mime.startsWith("image/")) return false;
+    try (java.io.InputStream input = catalog.open(item, 0, this::guard)) {
+      return CameraPhotoFilter.matches(input);
+    }
+  }
+
   private void processItem(
       BackupJournal journal,
       MediaCatalog catalog,
       ApiClient api,
       ContentCheckBatcher contentCheck,
       IngestionTracker tracker,
+      boolean cameraPhotosOnly,
       MediaCatalog.Item item,
       String mode,
       String fileKey,
@@ -749,6 +774,16 @@ public final class BackupService extends Service {
     update("正在检查：" + item.name);
     BackupLive.start(item.uri.toString());
     try {
+      if (cameraPhotosOnly && !isCameraPhoto(catalog, item)) {
+        guard();
+        journal.scanResult(scope, fileKey, cameraFilterFingerprint(fingerprint), "SKIPPED");
+        refreshCounts(journal);
+        String reason = item.mime.startsWith("image/") ? "缺少摄影信息" : "仅备份照片";
+        BackupLive.finish(item.uri.toString(), "SKIPPED", reason);
+        recordTransfer(item.name, mode, "已跳过：" + reason);
+        countRun("SKIPPED");
+        return;
+      }
       BackupEngine.Result result =
           UploadPipeline.process(
               catalog,
