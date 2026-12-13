@@ -78,6 +78,7 @@ it('uses the same image viewer with a filmstrip, selects a member and edits or s
   expect(secondButton).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(screen.getByRole('button', { name: '编辑照片' }));
   expect(onEdit).toHaveBeenCalledWith(second);
+  fireEvent.click(screen.getByLabelText('照片组', { selector: 'summary' }));
   fireEvent.click(screen.getByRole('button', { name: '设为主图' }));
   await waitFor(() => expect(changeGroup).toHaveBeenCalledWith('stack', { bestAssetId: 'b' }));
 });
@@ -91,7 +92,9 @@ it('exposes member loading errors without editing the cover as a substitute', as
     ).toBe(true),
   );
   expect(screen.queryByRole('button', { name: '编辑照片' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '下载原图' })).not.toBeInTheDocument();
   expect(onEdit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText('照片组', { selector: 'summary' }));
   expect(screen.getByRole('button', { name: '设为主图' })).toBeDisabled();
 });
 it('navigates thumbnails by keyboard without advancing twice and uses current derived thumbnails', async () => {
@@ -129,6 +132,7 @@ it('offers whole-group selection and tagging from the viewer', () => {
       />
     </QueryClientProvider>,
   );
+  fireEvent.click(screen.getByLabelText('照片组', { selector: 'summary' }));
   fireEvent.click(screen.getByRole('button', { name: '选择整组' }));
   fireEvent.click(screen.getByRole('button', { name: '为整组添加标签' }));
   expect(onSelectStack).toHaveBeenCalledWith(['a', 'b']);
@@ -143,6 +147,36 @@ it('reports a dismissed group so the page can offer undo', async () => {
       <PhotoStackLightbox stack={stack} onClose={vi.fn()} onUngrouped={onUngrouped} />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole('button', { name: '取消分组' }));
+  fireEvent.click(screen.getByLabelText('照片组', { selector: 'summary' }));
+  const dismiss = screen.getByRole('button', { name: '取消分组' });
+  expect(dismiss).toHaveTextContent('取消分组');
+  expect(screen.getByRole('group', { name: '照片组' })).toContainElement(dismiss);
+  fireEvent.click(dismiss);
   await waitFor(() => expect(onUngrouped).toHaveBeenCalledWith(stack));
+});
+
+it('downloads the displayed group member from its original photo route', async () => {
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: '查看第 2 张照片' }));
+  await screen.findByRole('dialog', { name: 'Second' });
+  const download = screen.getByRole('button', { name: '下载原图' });
+  expect(screen.getByRole('group', { name: '编辑与导出' })).toContainElement(download);
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  try {
+    fireEvent.click(download);
+    expect(click.mock.contexts[0]).toHaveAttribute('href', '/api/photos/assets/b/original');
+    await waitFor(() => expect(download).toBeEnabled());
+  } finally {
+    click.mockRestore();
+  }
+});
+
+it('closes the group menu before the viewer on Escape', () => {
+  setup();
+  const trigger = screen.getByLabelText('照片组', { selector: 'summary' });
+  fireEvent.click(trigger);
+  expect(trigger.parentElement).toHaveAttribute('open');
+  fireEvent.keyDown(trigger, { key: 'Escape' });
+  expect(trigger.parentElement).not.toHaveAttribute('open');
+  expect(trigger).toHaveFocus();
 });

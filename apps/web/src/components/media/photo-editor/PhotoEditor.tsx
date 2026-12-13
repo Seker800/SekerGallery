@@ -1,3 +1,4 @@
+import { PhotoPreviewFrame } from './PhotoPreviewFrame';
 import { writePortableLut } from '@sekereagle/photo-render-core/portable-lut';
 import { loadPhotoLut } from './photo-lut-storage';
 import { useCompactLayout } from '../../../hooks/useCompactLayout';
@@ -741,6 +742,10 @@ export function PhotoEditor({
       : null;
   const frameWidth = cropWorkspace ? cropWorkspace.orientedWidth : previewSize.width;
   const frameHeight = cropWorkspace ? cropWorkspace.orientedHeight : previewSize.height;
+  const fittedWidth = Math.max(
+    1,
+    Math.min(areaSize.width, (areaSize.height * frameWidth) / frameHeight),
+  );
   const cropCanvasStyle =
     cropWorkspace && previewRef.current
       ? {
@@ -897,16 +902,12 @@ export function PhotoEditor({
           className={`${styles.imageArea} ${tab === 'crop' ? styles.cropImageArea : ''}`}
           ref={imageAreaRef}
         >
-          <div
-            className={styles.imageFrame}
-            data-cropping={layoutTab === 'crop'}
-            style={{
-              aspectRatio: `${frameWidth} / ${frameHeight}`,
-              width: Math.max(
-                1,
-                Math.min(areaSize.width, (areaSize.height * frameWidth) / frameHeight),
-              ),
-            }}
+          <PhotoPreviewFrame
+            key={source}
+            width={fittedWidth}
+            height={(fittedWidth * frameHeight) / frameWidth}
+            cropping={layoutTab === 'crop'}
+            enabled={!!loaded && !busy && !confirmClose}
           >
             <div className={styles.previewClip}>
               <canvas
@@ -929,7 +930,7 @@ export function PhotoEditor({
                 onCommit={finishSlider}
               />
             )}
-          </div>
+          </PhotoPreviewFrame>
           {saveProgress && (
             <div className={styles.saveProgress} role="status" aria-live="polite">
               <div className={styles.saveProgressHeader}>
