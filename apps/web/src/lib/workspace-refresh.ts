@@ -1,5 +1,4 @@
 import { LIBRARY_MODES, type LibraryMode } from '@sekereagle/library-core';
-import { t } from '../i18n';
 import { hashKey, type QueryClient, type Query } from '@tanstack/react-query';
 import {
   WORKSPACE_CHANGE_KINDS,
@@ -21,7 +20,7 @@ export const workspaceRefreshKey = (ownerId: string, includePrivate: boolean) =>
   ['workspace-changes', ownerId, includePrivate] as const;
 export type WorkspaceRefreshObservation = {
   snapshot?: WorkspaceChanges;
-  error?: string;
+  unavailable?: boolean;
   /** Local invalidation only; never substitutes for database change watermarks. */
   commandChanges?: Partial<Record<LibraryMode, Partial<Record<WorkspaceChangeKind, number>>>>;
 };
@@ -226,7 +225,7 @@ export function acquireWorkspaceRefresh(
       client.setQueryData<WorkspaceRefreshObservation>(key, (current) => ({
         ...current,
         snapshot: next,
-        error: undefined,
+        unavailable: false,
       }));
       finishInitial();
       for (const mode of LIBRARY_MODES) {
@@ -251,16 +250,16 @@ export function acquireWorkspaceRefresh(
       previous = next;
     } catch (error) {
       if (stopped || !visible()) return;
-      client.setQueryData<WorkspaceRefreshObservation>(key, (value) => ({
-        ...value,
-        error: error instanceof Error ? error.message : t('自动更新暂时不可用，现有结果已保留。'),
-      }));
-      finishInitial();
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        revoked = true;
-        return;
+      revoked = error instanceof ApiError && (error.status === 401 || error.status === 403);
+      // Give transient failures one automatic retry before interrupting the workspace.
+      if (++failures === 2 || revoked) {
+        client.setQueryData<WorkspaceRefreshObservation>(key, (value) => ({
+          ...value,
+          unavailable: true,
+        }));
       }
-      delay = retryRefreshDelay(++failures);
+      finishInitial();
+      delay = retryRefreshDelay(failures);
     } finally {
       inFlight = false;
       const nextDelay = wakePending ? 0 : delay;

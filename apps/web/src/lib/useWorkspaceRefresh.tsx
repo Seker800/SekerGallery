@@ -23,7 +23,7 @@ export function WorkspaceRefresh({
     queryKey: workspaceRefreshKey(ownerId, includePrivate),
     enabled: false,
   });
-  return observation.data?.error ? (
+  return observation.data?.unavailable ? (
     <p role="status">{t('自动更新暂时不可用，现有结果已保留。')}</p>
   ) : null;
 }

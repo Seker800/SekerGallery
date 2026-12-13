@@ -3,6 +3,7 @@ import { createElement, Fragment } from 'react';
 import { act, render } from '@testing-library/react';
 import { WorkspaceRefresh } from './useWorkspaceRefresh';
 import * as apiClient from './api-client';
+import { ApiError } from './api-error';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { WorkspaceChanges } from '@sekereagle/library-core';
 import { acquireWorkspaceRefresh, awaitWorkspaceRefreshBaseline } from './workspace-refresh';
@@ -15,6 +16,47 @@ const snapshot = {
   epoch: 'epoch',
   scopes: { MATERIAL: { ASSETS: '0' }, PHOTO: {} },
 } as WorkspaceChanges;
+
+it('warns only after a failed retry and clears the warning when automatic refresh recovers', async () => {
+  vi.useFakeTimers();
+  const unavailable = new ApiError('change feed unavailable', 503, null);
+  const request = vi
+    .spyOn(apiClient, 'request')
+    .mockRejectedValueOnce(unavailable)
+    .mockResolvedValueOnce(snapshot)
+    .mockRejectedValueOnce(unavailable)
+    .mockRejectedValueOnce(unavailable)
+    .mockResolvedValue(snapshot);
+  const client = new QueryClient();
+  const view = render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(WorkspaceRefresh, { ownerId: 'owner', includePrivate: false }),
+    ),
+  );
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+      await vi.advanceTimersByTimeAsync(1);
+    });
+  try {
+    await advance(0);
+    expect(view.queryByRole('status')).toBeNull();
+    await advance(5000);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(view.queryByRole('status')).toBeNull();
+    await advance(60_000);
+    expect(view.queryByRole('status')).toBeNull();
+    await advance(5000);
+    expect(view.getByRole('status').textContent).toContain('自动更新暂时不可用');
+    await advance(10_000);
+    expect(view.queryByRole('status')).toBeNull();
+  } finally {
+    view.unmount();
+    client.clear();
+  }
+});
 
 it('shares the initial baseline when mounted in the real React sibling order', async () => {
   vi.useFakeTimers();
