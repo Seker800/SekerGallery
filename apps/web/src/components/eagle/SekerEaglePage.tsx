@@ -50,7 +50,8 @@ import {
 } from '../photos/photo-timeline-sections';
 import { LIBRARY_MODES, currentTimeZone } from '@sekereagle/library-core';
 import { EagleSendAssetsMenuItem } from './EagleSendAssetsMenuItem';
-import type { EaglePhotoStack } from '../../lib/eagle-api';
+import { useLibraryGridAssets } from './useLibraryGridAssets';
+import { usePhotoStackGrid, usePhotoStackPreference } from '../photos/usePhotoStackGrid';
 import { collapsePhotoStacks } from '../photos/photo-stacks';
 import { PhotoStackLightbox } from '../photos/PhotoStackLightbox';
 import { usePhotoFilterOptions } from '../photos/usePhotoFilterOptions';
@@ -67,7 +68,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -118,7 +118,6 @@ import {
   type EagleAssetListItem,
   type EagleAssetFilters,
   type EagleAssetSort,
-  type EagleAssetVersion,
   type EagleManualTag,
   type EagleSmartFolder,
 } from '../../lib/eagle-api';
@@ -162,6 +161,7 @@ import { EagleTagPage } from './EagleTagPage';
 import { useEagleMasonryLayout } from './eagle-masonry-layout';
 import type { EagleSelectionGesture } from './eagle-selection';
 import { useEagleMetadataDraft } from './useEagleMetadataDraft';
+import { useLibraryMatchingSelection } from './useLibraryMatchingSelection';
 import { useEagleSelectionController } from './useEagleSelectionController';
 import { isFileDrag } from './eagle-asset-drag';
 import { useEagleAssetTransferActions } from './useEagleAssetTransferActions';
@@ -292,7 +292,6 @@ export function SekerEaglePage({
       getEagleTrashAsset,
       getEaglePyramidDescriptor,
       listEagleAssets,
-      resolveEagleAssetSelection,
       purgeEagleTrashAssets,
       mergeEagleManualTags,
       listEagleTrash,
@@ -312,11 +311,6 @@ export function SekerEaglePage({
     () => getEagleWorkspaceCache(queryClient, ownerId, libraryMode),
     [queryClient, ownerId, libraryMode],
   );
-  const operationRevision = useSyncExternalStore(
-    workspaceCache.operations.subscribe,
-    workspaceCache.operations.getSnapshot,
-    workspaceCache.operations.getSnapshot,
-  );
   const thumbnailLoadService = workspaceCache.thumbnails;
   const pageSentinelRef = useRef<HTMLDivElement>(null);
   const privacyStateRef = useRef(
@@ -328,20 +322,7 @@ export function SekerEaglePage({
   const [isSmartFolderDialogOpen, setIsSmartFolderDialogOpen] = useState(false);
   const [editingSmartFolder, setEditingSmartFolder] = useState<EagleSmartFolder | null>(null);
   const [smartFolderSearchTerm, setSmartFolderSearchTerm] = useState('');
-  const [expandPhotoStacks, setExpandPhotoStacks] = useState(() => {
-    try {
-      return window.localStorage.getItem('seker-eagle.expand-photo-stacks') === '1';
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('seker-eagle.expand-photo-stacks', expandPhotoStacks ? '1' : '0');
-    } catch {
-      // Preferences are best effort.
-    }
-  }, [expandPhotoStacks]);
+  const [expandPhotoStacks, setExpandPhotoStacks] = usePhotoStackPreference();
   const compact = useCompactLayout();
   const [mobileMore, setMobileMore] = useState(false);
   const [mobileSearch, setMobileSearch] = useState(false);
@@ -359,28 +340,10 @@ export function SekerEaglePage({
     selectAll: selectAllAssets,
     clear: clearAssetSelection,
   } = selection;
-  useEffect(() => () => resolveSelectionAbort.current?.abort(), []);
-  useEffect(() => {
-    setSelectionVersions((current) => {
-      if (!current.size) return current;
-      const next = new Map<string, number>();
-      for (const id of selectedAssetIds) {
-        const version = current.get(id);
-        if (version !== undefined) next.set(id, version);
-      }
-      return next.size === current.size ? current : next;
-    });
-  }, [selectedAssetIds]);
   const [tagPicker, setTagPicker] = useState<EagleTagPickerState | null>(null);
-  const [selectionVersions, setSelectionVersions] = useState<ReadonlyMap<string, number>>(
-    () => new Map(),
-  );
-  const [resolvingSelection, setResolvingSelection] = useState<{ count: number } | null>(null);
-  const [selectionError, setSelectionError] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [purgeTargetIds, setPurgeTargetIds] = useState<string[] | null>(null);
   const [purgeConfirmText, setPurgeConfirmText] = useState('');
-  const resolveSelectionAbort = useRef<AbortController | null>(null);
   const [undoToast, setUndoToast] = useState<{
     id: number;
     message: string;
@@ -438,9 +401,6 @@ export function SekerEaglePage({
     setSearchDraft(next);
     setSearch(next);
   };
-  useEffect(() => {
-    resolveSelectionAbort.current?.abort();
-  }, [activeSmartFolderId, deferredSearch, libraryView, quickFilters]);
   const purgeTrashMutation = useMutation({
     mutationFn: (assetIds: string[]) => purgeEagleTrashAssets(assetIds),
     onSuccess: async (result) => {
@@ -546,11 +506,6 @@ export function SekerEaglePage({
   const { scrollTop, viewportHeight } = assetViewport;
   const assetStore = workspaceCache.store;
   useEffect(() => workspaceCache.retain(privateVisible), [workspaceCache, privateVisible]);
-  const assetStoreRevision = useSyncExternalStore(
-    assetStore.subscribe,
-    assetStore.getSnapshot,
-    assetStore.getSnapshot,
-  );
   const assetsQuery = useInfiniteQuery({
     queryKey: listKey,
     meta: { visibilityScope },
@@ -711,23 +666,6 @@ export function SekerEaglePage({
     setFailedAssetError(null);
     setFailedAssetAction(asset);
   };
-  const loadedAssets = useMemo(() => {
-    const uniqueAssets = new Map<string, EagleAssetListItem>();
-    assetsQuery.data?.pages.forEach((page) => {
-      assetStore.getMany(page.assetIds).forEach((item) => {
-        if (workspaceCache.operations.visible(item.id, libraryView === 'TRASH'))
-          uniqueAssets.set(item.id, item);
-      });
-    });
-    return [...uniqueAssets.values()];
-  }, [
-    assetStore,
-    assetStoreRevision,
-    assetsQuery.data,
-    workspaceCache,
-    operationRevision,
-    libraryView,
-  ]);
   useEffect(() => {
     const nextPrivacyState = `${privateVisible}:${privacyVisibility?.expiresAt ?? ''}:${privacyRulesRevision}`;
     if (privacyStateRef.current === nextPrivacyState) return;
@@ -741,29 +679,13 @@ export function SekerEaglePage({
     privacyRulesRevision,
     resetAssetPrivacyState,
   ]);
-  const libraryCount = useEagleLibraryCount(queryKeys, privateVisible, privacyRulesRevision, true);
-  const photoStacks = useMemo(() => {
-    const stacks = new Map<string, EaglePhotoStack>();
-    for (const page of assetsQuery.data?.pages ?? [])
-      for (const stack of page.photoStacks ?? []) stacks.set(stack.id, stack);
-    return [...stacks.values()].flatMap((stack) => {
-      const assetIds = stack.assetIds.filter((id) => workspaceCache.operations.visible(id, false));
-      if (assetIds.length < 2) return [];
-      const cover = workspaceCache.operations.visible(stack.cover.id, false)
-        ? stack.cover
-        : assetStore.getMany(assetIds)[0];
-      return cover ? [{ ...stack, assetIds, cover }] : [];
-    });
-  }, [assetsQuery.data, workspaceCache, assetStore, operationRevision, assetStoreRevision]);
-  const photoStacksByCover = useMemo(
-    () => new Map(photoStacks.map((stack) => [stack.cover.id, stack])),
-    [photoStacks],
+  const grid = useLibraryGridAssets(workspaceCache, assetsQuery.data?.pages, libraryView);
+  const { loadedAssets, operationRevision } = grid;
+  const { photoStacks, photoStacksByCover, photoStacksByAsset } = usePhotoStackGrid(
+    workspaceCache,
+    assetsQuery.data?.pages,
+    grid,
   );
-  const photoStacksByAsset = useMemo(() => {
-    const map = new Map<string, (typeof photoStacks)[number]>();
-    for (const stack of photoStacks) for (const id of stack.assetIds) map.set(id, stack);
-    return map;
-  }, [photoStacks]);
   const assets = useMemo(
     () =>
       libraryMode === 'PHOTO' && photoView === 'timeline' && libraryView !== 'TRASH'
@@ -771,6 +693,8 @@ export function SekerEaglePage({
         : collapseLivePhotoComponents(loadedAssets),
     [loadedAssets, photoStacks, libraryMode, photoView, libraryView],
   );
+  const assetsById = useMemo(() => new Map(assets.map((item) => [item.id, item])), [assets]);
+  const libraryCount = useEagleLibraryCount(queryKeys, privateVisible, privacyRulesRevision, true);
   useEffect(() => {
     if (
       isAssetView &&
@@ -792,7 +716,6 @@ export function SekerEaglePage({
     operationRevision,
   ]);
   const previewStack = previewAssetId ? photoStacksByAsset.get(previewAssetId) : undefined;
-  const assetsById = useMemo(() => new Map(assets.map((item) => [item.id, item])), [assets]);
   useEffect(() => {
     if (
       !isAssetView ||
@@ -847,41 +770,21 @@ export function SekerEaglePage({
     enabled: selectedAssetId !== null && isInspectorVisible,
   });
   const selectedAsset: EagleAsset | null = selectedAssetQuery.data ?? null;
+  const {
+    resolveAllMatching,
+    resolvingSelection,
+    selectionError,
+    dismissSelectionError,
+    selectedAssetVersions,
+  } = useLibraryMatchingSelection({
+    selection,
+    assetFilters,
+    libraryView,
+    quickFilters,
+    assetsById,
+    selectedAsset,
+  });
   const isSelectedAssetReadOnly = libraryView === 'TRASH';
-  const resolveAllMatching = async () => {
-    if (resolvingSelection) {
-      resolveSelectionAbort.current?.abort();
-      return;
-    }
-    const controller = new AbortController();
-    resolveSelectionAbort.current = controller;
-    setResolvingSelection({ count: 0 });
-    setSelectionError(null);
-    const versions = new Map<string, number>();
-    try {
-      let cursor: string | undefined;
-      do {
-        const page = await resolveEagleAssetSelection(
-          { ...assetFilters, cursor, limit: undefined },
-          { trash: libraryView === 'TRASH', signal: controller.signal },
-        );
-        for (const item of page.items) versions.set(item.assetId, item.rowVersion);
-        setResolvingSelection({ count: versions.size });
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor);
-      if (controller.signal.aborted) return;
-      setSelectionVersions(versions);
-      selectAllAssets([...versions.keys()]);
-    } catch (error) {
-      if (!controller.signal.aborted)
-        setSelectionError(
-          error instanceof Error ? error.message : t('选择全部匹配项失败，请重试。'),
-        );
-    } finally {
-      if (resolveSelectionAbort.current === controller) resolveSelectionAbort.current = null;
-      setResolvingSelection(null);
-    }
-  };
   const waitForTagMerge = async (operationId: string) => {
     const operationsApi = createAssetOperationsApi(libraryMode);
     // TAG_MERGE may run up to its 120s server transaction; outlast it so a retry
@@ -910,18 +813,6 @@ export function SekerEaglePage({
     await queryClient.invalidateQueries({ queryKey: queryKeys.manualTags });
     await queryClient.invalidateQueries({ queryKey: queryKeys.assets });
   };
-  const selectedAssetVersions: EagleAssetVersion[] = useMemo(
-    () =>
-      selectedAssetIds.flatMap((assetId) => {
-        const listVersion = assetsById.get(assetId)?.rowVersion;
-        const detailVersion = assetId === selectedAsset?.id ? selectedAsset.rowVersion : undefined;
-        const versions = [selectionVersions.get(assetId), listVersion, detailVersion].filter(
-          (version): version is number => version !== undefined,
-        );
-        return versions.length ? [{ assetId, rowVersion: Math.max(...versions) }] : [];
-      }),
-    [selectedAssetIds, assetsById, selectedAsset, selectionVersions],
-  );
   const selectedRating = useMemo(
     () =>
       selectedAssetIds.every(
@@ -2514,11 +2405,7 @@ export function SekerEaglePage({
               {selectionError && (
                 <div className={`${styles.errorBar} ${styles.dismissibleError}`} role="alert">
                   <span>{selectionError}</span>
-                  <button
-                    type="button"
-                    aria-label={t('关闭')}
-                    onClick={() => setSelectionError(null)}
-                  >
+                  <button type="button" aria-label={t('关闭')} onClick={dismissSelectionError}>
                     <IconX size={14} />
                   </button>
                 </div>
