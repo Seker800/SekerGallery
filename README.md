@@ -4,80 +4,132 @@
 </h1>
 
 <p align="center">
-  <strong>多用户自托管图库，支持本地 AI 搜图、照片编辑和桌面截录屏。</strong>
+  <strong>自托管的素材与照片管理工具</strong><br />
+  本地 AI 搜图 · 网页采集 · 截图录屏 · 照片编辑 · 手机原片备份
 </p>
 
 <p align="center">
   简体中文 · <a href="README.en.md">English</a><br />
-  <a href="#开始使用">开始使用</a> · <a href="#客户端与版本">客户端与版本</a> · <a href="apps/eagle-migrator/README.md">从 Eagle 迁移</a>
+  <a href="#安装">安装</a> · <a href="#android-app">Android App</a> · <a href="#桌面截图与录屏">桌面端</a> · <a href="apps/eagle-migrator/README.md">从 Eagle 迁移</a>
 </p>
 
-![SekerGallery 网页端，左侧可切换四个图库，当前在素材库浏览旅行参考图和智能文件夹](docs/screenshots/workspace-zh.jpg)
+![素材库与智能文件夹](docs/screenshots/workspace-zh.jpg)
 
-收集参考图时，可以连同网页来源一起保存。几个月后忘了文件名，搜「海边的建筑」就能按画面找图。旅行回来，按地点挑片、批量调色，把成片发到作品库，原片留在照片时间线。
+**素材**存参考图，**照片**按拍摄时间排列，**作品**收成品，**临时**接收截图和录屏。每个图库有独立的搜索范围、标签和回收站。
 
-**初次使用，推荐[部署网页版](#开始使用)。** 本页介绍 `main` 分支。GitHub 上的[桌面安装包](https://github.com/Seker800/SekerGallery/releases)早于四图库和桌面截录屏功能。
+## 图片内容检索
 
-## 四个图库，各自整理
+搜「海边的建筑」，文件名只有 `IMG_0001`、没打过标签的照片也能找到。支持叠加颜色、格式、评分等筛选条件。
 
-- **素材**　拖入参考文件、粘贴图片，或用 [Chrome 扩展](plugins/browser-capture/README.md) 采集网页图片和视频，保留来源网址。
-- **照片**　按时间、地图和人物浏览相机原片、手机照片和实况照片，按相机、镜头和 EXIF 筛选。
-- **作品**　单独给修好的照片、设计稿和交付文件打标签、评星，用智能文件夹归集系列作品。
-- **临时**　暂存截图、录屏和待整理文件。断网时也能在桌面端预览本机截录屏，恢复连接后由队列上传。
+![搜索「海边的建筑」的实际结果](docs/screenshots/showcase-search.jpg)
 
-四个图库分别搜索、管理标签和回收站。**「发送到」会移动文件。** 目标图库接收成功后，源项直接移除，不进回收站。要同时保留原片和作品，先在编辑器里另存成片，再发送成片。
+- **智能文件夹**　搜索后点「保存为智能文件夹」。新导入的图片完成索引后，符合条件的自动收录。
+- **标签推荐**　根据已有人工标签推荐分类，支持批量确认、改选和拒绝。
+- **本地模型**　Qwen3-VL-Embedding-2B，支持 [Apple Silicon / MLX](services/mlx-embedding/README.md) 和 [NVIDIA CUDA](services/cuda-embedding)。未启用模型时可按名称和标签搜索。
 
-## 记得画面，就能找回图片
+![标签推荐与批量审核](docs/screenshots/showcase-suggestions.jpg)
 
-下图是早期演示图库中搜索 **「海边的建筑」** 的实际结果。排在第一位的图片名为 `IMG_0001`，没有人工标签。
+## Android App
 
-![搜索“海边的建筑”得到的真实结果，摄于 2026 年 11 月的演示图库](docs/screenshots/showcase-search.jpg)
+在「照片」和「素材」之间左右滑动切换。支持按画面搜索，也能按相机、镜头、日期、评分和 GPS 筛选。
 
-- **保存这次搜索**。把画面描述和评分、日期等条件存进[智能文件夹](docs/semantic-smart-folders.md)。以后导入的新图完成索引后，符合条件的会自动出现，原文件位置不变。
-- **沿用自己的分类**。系统根据已标注的图片推荐现有标签，你可以批量确认、修改或拒绝。
-- **清理重复项**。用[查重清理](docs/library-duplicates.md)找出完全相同的文件，或比较缩放、压缩、转格式后的相似画面。确认后再移入回收站。
+<p align="center">
+  <img src="docs/screenshots/android-gallery.jpg" width="32%" alt="按拍摄日期浏览，角标显示评分和收藏" />
+  <img src="docs/screenshots/android-viewer.jpg" width="32%" alt="大图查看、编辑、下载和分享" />
+  <img src="docs/screenshots/android-selection.jpg" width="32%" alt="长按多选后批量加标签、评分或发送到素材" />
+</p>
 
-内容检索使用本地 **Qwen3-VL-Embedding-2B**，支持 [Apple Silicon 上的 MLX](services/mlx-embedding/README.md) 和 [NVIDIA CUDA](services/cuda-embedding)。向量服务不可用时，仍可按文件名和人工标签搜索。
+- **看图与编辑**　双指放大，左右切图。可收藏、编辑、下载原图到系统相册，或[分享最高 4K 的照片](docs/image-copy.md)。
+- **批量整理**　长按进入多选，批量打标签、评分、下载，或把选中的照片移到素材库。
 
-## 从选片到成片
+### 手机备份与释放空间
 
-在[地图](docs/photo-map.md)上选一个拍摄地点，展开连拍和相似照片组，对比清晰度、选出代表照片。还可以播放[实况照片](docs/live-photos.md)、校正人物分组，或查看[拍摄统计](docs/photo-statistics.md)。
+<p align="center">
+  <img src="docs/screenshots/android-backup.jpg" width="32%" alt="手机备份和仅备份有摄影信息的照片开关" />
+  <img src="docs/screenshots/android-conditions.jpg" width="32%" alt="选择备份目录、仅 Wi-Fi 上传和仅充电时备份" />
+  <img src="docs/screenshots/android-cleanup.jpg" width="32%" alt="释放空间的时间范围与服务器已删除原图选项" />
+</p>
 
-[照片编辑器](docs/photo-editor.md)支持裁剪拉直、曲线、HSL、色彩分级、LUT 和摄影水印。调整时可缩放、拖动画面检查细节，草稿自动保存。同一组照片可以批量套用调色和水印，每张照片使用自己的拍摄参数。
+- **按目录备份**　相机相册备份到「照片」，下载目录备份到「素材」。照片、视频和 RAW 保留原文件，可单独授权其他文件夹。
+- **自动备份**　打开 App 时检查新增文件，可设为仅 Wi-Fi、仅充电时上传。「仅备份有摄影信息的照片」会跳过无相机信息的图片和视频。
+- **释放手机空间**　按时间检查可清理的原件，确认后再删除。只想清理服务器上仍有备份的文件，请取消勾选「也清理服务器已删除的原图」。
 
-![网页编辑器的 HSL 调整与摄影水印预览，Fronalpstock 摄影作品由 Hannes Röst 拍摄](docs/screenshots/editor-zh.jpg)
+## 桌面截图与录屏
 
-编辑保留原文件。RAW 和 HEIC／HEIF 可用预览图调整，保存时由服务端从原件生成全分辨率成片。照片库会把成片与原片归在同一组。需要发图时，可下载原件或复制[长边最高 4096 像素的分享版](docs/image-copy.md)。
+Windows 和 macOS 支持区域截图、录屏。截图可加箭头、文字、序号和马赛克。断网时先存本机，恢复连接后上传到「临时」。
 
-## 开始使用
+![桌面截图选区、矩形与箭头标注工具](docs/screenshots/desktop.jpg)
 
-**先部署服务端，再连接客户端。** 文件导入后由图库托管。管理员创建账号，用户之间的数据相互隔离，不开放公开注册。
+- **截图**　默认 `Ctrl + Alt + A`，Mac 也可用 `⌘ + ⌥ + A`。快捷键可改。
+- **录屏**　Windows 用 `Ctrl + Alt + Shift + R`，Mac 用 `⌘ + ⌥ + Shift + R`，可选系统声音和麦克风。
+- **原件拖出**　把原文件拖进其他应用。缩略图和预览缓存在本机，支持本机、局域网和公网连接切换。
 
-1. 按[本机部署手册](docs/operations-runbook.md)准备 macOS、Docker Desktop 和服务配置。开发环境使用 Node.js 22.12 以上的 22.x 版本与 npm 10。
-2. 启动服务并创建首个管理员，在浏览器打开 `http://localhost:8180`。先导入几张照片，或按[迁移指南](apps/eagle-migrator/README.md)预检已有 Eagle 图库。
-3. 升级前备份数据库与原文件。仅备份客户端缓存无法恢复图库。
+## 素材管理
 
-**只想试试调色？** 在仓库根目录运行以下命令，打开[本地编辑器](http://127.0.0.1:4173/dev/photo-editor)，选择「使用高清实拍照片」。这个入口无需图库服务，保存结果只留在当前浏览器。
+- **采集**　拖入文件、粘贴图片，或用 [Chrome 扩展](plugins/browser-capture/README.md) 按住 `Alt` 右击图片或视频，保留网页来源和描述。
+- **导入**　批量分片上传、文件去重。[Eagle 迁移工具](apps/eagle-migrator/README.md)支持预检、断点恢复和逐项核验。
+- **整理**　标签分组、颜色筛选、星级评分、批量编辑、私密隐藏、回收站恢复。大图放大时按区域加载。
 
-```sh
-npm ci
-npm run dev --workspace @sekereagle/web
-```
+![素材详情中的标签、评分、来源和图片属性](docs/screenshots/showcase-details.jpg)
 
-## 客户端与版本
+### 查重清理
 
-> 状态：持续开发 · 核验日期：2026-12-17 · 对应提交：[bf25c6e4](https://github.com/Seker800/SekerGallery/commit/bf25c6e4cb3472bedabbd925a3a5c7c080db9cef)
+可按文件内容[查重](docs/library-duplicates.md)，也可按画面找缩放、压缩和跨格式副本。逐组比较，选定保留项后批量移入回收站。可开启「保护已知编辑版本」。
 
-| 平台                            | 获取方式与功能范围                                                                                                                                                                            |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 网页                            | 随服务端部署。四图库、搜索、整理和编辑的主要入口，支持简体中文和英文。                                                                                                                        |
-| [macOS / Windows](apps/desktop) | 主线源码 **0.1.10**，支持本机缓存、原件拖出和截录屏队列。[公开下载 v0.1.5](https://github.com/Seker800/SekerGallery/releases/tag/v0.1.5) 沿用 SekerEagle 文件名，缺少新版截录屏和编辑器支持。 |
-| [Android](apps/android)         | 源码 **0.9.41**，支持浏览、手机相册备份、下载原图与系统分享。GitHub Releases 暂无 APK。                                                                                                       |
+![查重清理中并排比较副本、选择保留项](docs/screenshots/duplicates.jpg)
 
-要使用主线桌面功能，先部署同版本的服务端。在仓库根目录安装依赖后，运行 `npm run start --workspace @sekereagle/desktop` 启动客户端。
+## 照片管理
 
-[支持格式](docs/camera-media.md) · [截图与摄影署名](docs/screenshots/README.md) · [隐私说明](PRIVACY.md) · [安全策略](SECURITY.md) · [贡献指南](CONTRIBUTING.md)
+按拍摄日期浏览时间线，在 [GPS 地图](docs/photo-map.md)上按地点选片。支持 EXIF 筛选、相机与镜头[使用统计](docs/photo-statistics.md)。
 
-主体代码采用 [Apache-2.0](LICENSE)，MLX 向量服务采用 [GPL-3.0-only](services/mlx-embedding/LICENSE)。[第三方组件与模型](THIRD_PARTY_NOTICES.md)及截图中的摄影作品各自遵循原许可。编辑器样片 © Hannes Röst，[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)。
+<p align="center">
+  <img src="docs/screenshots/showcase-photos.jpg" width="49%" alt="按拍摄月份排列的照片时间线" />
+  <img src="docs/screenshots/showcase-map.jpg" width="49%" alt="地图地点聚合与照片列表" />
+</p>
 
-SekerGallery 是独立社区项目，不是 Eagle 官方产品。
+- **人物**　本地人脸识别，支持命名、合并和手动纠错。
+- **连拍与相似照片**　分组浏览，对比清晰度，指定代表照片。
+- **实况照片**　支持 [Apple Live Photos 与 Android Motion Photos](docs/live-photos.md)，保留静态原片和动态片段。
+
+## 照片编辑
+
+- **影调与色彩**　曝光、对比度、高光、阴影、色温、饱和度、HSL 八色混合器、RGB 曲线、三向色彩分级。
+- **细节与构图**　去雾、明度与色彩降噪、锐化、颗粒、晕影、裁剪拉直、旋转和镜像。
+- **滤镜与水印**　导入 CUBE / PNG LUT。摄影边框可显示机型、镜头、拍摄参数和署名，支持保存预设。
+
+<p align="center">
+  <img src="docs/screenshots/editor-zh.jpg" width="44%" alt="HSL 八色混合器" />
+  <img src="docs/screenshots/showcase-editor-watermark.jpg" width="54%" alt="摄影水印模板和拍摄信息排版" />
+</p>
+
+支持撤销、重做、原图对比、自动保存草稿和批量套用参数。RAW、HEIC / HEIF 由服务端从原件渲染全尺寸成片。**编辑另存副本，保留原片**，照片库自动将两者归为一组。
+
+## 安装
+
+先[部署服务端](docs/operations-runbook.md)，由管理员创建账号。各账号数据独立，网页、桌面和手机连接同一服务。
+
+| 平台            | 获取方式                                                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 网页            | 随服务端部署，默认入口 `http://localhost:8180`                                                                                                   |
+| Windows / macOS | [主线源码 0.1.10](apps/desktop) · [旧版下载 v0.1.5](https://github.com/Seker800/SekerGallery/releases/tag/v0.1.5) 不含截录屏，也不支持当前编辑器 |
+| Android         | [源码 0.9.41](apps/android) · GitHub Releases 暂无 APK                                                                                           |
+
+<details>
+<summary>从源码启动桌面端，或单独试用照片编辑器</summary>
+
+在仓库根目录使用 Node.js 22.12+（22.x）与 npm 10，先运行 `npm ci`。
+
+- 桌面端连接已部署的服务，运行 `npm run start --workspace @sekereagle/desktop`。
+- 单独试用编辑器，运行 `npm run dev --workspace @sekereagle/web`，打开[本地样片](http://127.0.0.1:4173/dev/photo-editor)。成片只保存在当前浏览器。
+
+</details>
+
+跨库「发送到」是移动操作，成功后源项直接移除，不进回收站。升级前请备份数据库和原文件。
+
+[支持格式](docs/camera-media.md) · [截图与摄影署名](docs/screenshots/README.md) · [隐私](PRIVACY.md) · [安全](SECURITY.md) · [贡献](CONTRIBUTING.md)
+
+主体代码 [Apache-2.0](LICENSE) · MLX 服务 [GPL-3.0-only](services/mlx-embedding/LICENSE) · [第三方许可](THIRD_PARTY_NOTICES.md)。编辑器样片 © Hannes Röst，[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)。
+
+独立社区项目，不是 Eagle 官方产品。
+
+<!-- 状态：现行 | 核验日期：2026-12-17 | 对应提交：4ffb8125 -->

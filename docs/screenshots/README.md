@@ -1,15 +1,23 @@
 # README 截图与图片来源
 
-> 状态：现行 | 核验日期：2026-12-17 | 对应提交：bf25c6e4
+> 状态：现行 | 核验日期：2026-12-17 | 对应提交：4ffb8125
 
 ## 四图库与编辑器
 
 - [中文工作区](workspace-zh.jpg)和[英文工作区](workspace-en.jpg)使用 Chrome 加载主线网页。账号、列表、文件名与智能文件夹由本机模拟接口提供，40 张演示图片来自下表。画面展示「全部」视图，排列顺序用于排版，不代表检索排名。首屏 Picsum ID 按行依次为 49、177、13、106，27、101、64、10，11、108、191、129，122、25、16、195。
 - [中文编辑器](editor-zh.jpg)和[英文编辑器](editor-en.jpg)来自本地编辑器的 HSL 面板。样片 [Fronalpstock](https://commons.wikimedia.org/wiki/File:Fronalpstock_big.jpg) © Hannes Röst，按 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) 使用。原图已缩小并重新编码，预览缩放显示并附加摄影信息水印。截图中的照片及其改编部分沿用相同许可，详见[样片署名](../../apps/web/src/components/media/photo-editor/fixtures/ATTRIBUTION.md)。
 
+## Android App、桌面端和查重
+
+- Android 0.9.41 的原生界面在 Android 16 模拟器上拍摄，使用独立的离线预览包。图库和大图使用公开样片、演示日期、评分与收藏状态。手机备份和释放空间只展示设置，未连接账号或执行上传、删除。原始截图按比例缩小为 640 × 1386。
+- [时间线](android-gallery.jpg)、[查看器](android-viewer.jpg)与[批量选择](android-selection.jpg)中的 Picsum ID 按网格顺序为 49、177、13、27、101、64、106、10、11、108、191、129、122、25、16。查看器展示第 177 号作品。作者与原作见下表。
+- [手机备份](android-backup.jpg)、[备份条件](android-conditions.jpg)与[释放空间](android-cleanup.jpg)展示同一预览包的原生设置页。
+- [桌面标注](desktop.jpg)使用 Electron 加载主线截图工具，以中文工作区截图作为输入画面，实际拖出选区、绘制矩形和箭头。
+- [查重清理](duplicates.jpg)使用网页端的完全重复视图，重复分组、文件名、尺寸及容量均为演示数据。样片来自下表的 177、49、13、25、106、11。
+
 ## 早期演示图库
 
-`showcase-*.jpg` 拍摄于 2026-11-01，使用本机隔离演示实例和当时的网页界面。首页保留[真实检索结果](showcase-search.jpg)，其中的导航与当前版本有差异。未使用私人图库，未改写截图中的界面或检索结果。
+`showcase-*.jpg` 拍摄于 2026-11-01，使用本机隔离演示实例和当时的网页界面。首页保留[真实检索结果](showcase-search.jpg)、标签推荐、素材详情、时间线、地图与水印截图，其中的导航与当前版本有差异。未使用私人图库，未改写截图中的界面或检索结果。
 
 - 图库包含 60 张不同的公开摄影作品，在素材与照片两种模式各导入一份。展示图经过缩放和部分裁切。
 - 内容检索使用本机 Qwen3-VL-Embedding-2B／MLX 生成的 1024 维图片与文字向量；查询为“海边的建筑”。首个命中使用中性文件名 IMG_0001，没有人工标签。
