@@ -1,100 +1,83 @@
+<h1 align="center">
+  <img src="apps/web/src/assets/seker-gallery-logo.svg" width="36" align="absmiddle" alt="" />
+  SekerGallery
+</h1>
+
 <p align="center">
-  <img src="apps/web/src/assets/seker-gallery-logo.svg" width="80" alt="SekerGallery" />
+  <strong>A self-hosted, multi-user gallery with local AI search, photo editing, and screen capture.</strong>
 </p>
 
-<h1 align="center">SekerGallery</h1>
-
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong>
+  <a href="README.md">简体中文</a> · English<br />
+  <a href="#get-started">Get started</a> · <a href="#clients-and-releases">Clients</a> · <a href="apps/eagle-migrator/README.md">Import from Eagle</a>
 </p>
 
-A self-hosted asset and photo manager with **Qwen3-VL-Embedding-2B content search**, local AI tagging, classification suggestions, and photo editing. Available on the web and as Windows and macOS desktop clients.
+![SekerGallery with the four library tabs, travel references, and smart folders in the Assets library](docs/screenshots/workspace-en.jpg)
 
-[Download](https://github.com/Seker800/SekerGallery/releases) · [Deployment](docs/operations-runbook.md) · [Import from Eagle](apps/eagle-migrator/README.md)
+Save a reference from the web and find it months later by describing what you remember. After a trip, pick your shots on a map, apply a look to the whole set, and move the finished edits to Works while keeping the originals in your photo timeline.
 
-![A library of landscapes, architecture, portraits, products, and still life](docs/screenshots/showcase-library.jpg)
+**New here? [Start with the web app](#get-started).** This page describes `main`. The [desktop downloads on GitHub](https://github.com/Seker800/SekerGallery/releases) predate the four-library layout and desktop capture tools.
 
-## Search image content
+## Four libraries for each user
 
-**Qwen3-VL-Embedding-2B** embeds images and text so you can search by what an image contains, without tagging it first.
+- **Assets**　Drop reference files, paste images, or collect images and videos with their source URLs using the [Chrome extension](plugins/browser-capture/README.md).
+- **Photos**　Browse camera originals, phone shots, and Live Photos by date, place, or person. Filter by camera, lens, and EXIF data.
+- **Works**　Rate and tag finished photos, designs, and deliverables. Collect a series in a smart folder.
+- **Temporary**　Keep screenshots, recordings, and unsorted files here. Preview desktop captures offline and let the queue upload them when the connection returns.
 
-Enter a description such as “buildings by the sea.” Combine content search with tags, colors, and formats to narrow the results.
+Each library has its own search scope, tags, and trash. **Send to moves the item.** Once the destination accepts it, the source item is removed without going through Trash. To keep both the original and the finished work, save an edited copy first and send that copy.
 
-![Actual local 2B vector results for “buildings by the sea”](docs/screenshots/showcase-search.jpg)
+## Find an image by what you remember
 
-## Local AI organization
+An earlier demo library returned these results for **“buildings by the sea”** in Chinese. The first match was named `IMG_0001` and had no manual tags.
 
-- **Automatic tags**: run Qwen3-VL 8B Instruct through Ollama to identify image content and generate tags.
-- **Classification suggestions**: build tag centers from manually tagged images and suggest categories for other images.
-- **Batch review**: accept, adjust, or reject suggestions. You control the final tags.
+![Actual results for the Chinese query “海边的建筑” in the November 2026 demo library](docs/screenshots/showcase-search.jpg)
 
-![Classification suggestions computed from real image vectors and manual tag centers](docs/screenshots/showcase-suggestions.jpg)
+- **Save the search.** Combine a description with ratings or dates in a [smart folder](docs/semantic-smart-folders.md). New matches appear as images are indexed. Files stay where they are.
+- **Reuse your own vocabulary.** The gallery suggests existing tags based on images you've already labeled. Accept, change, or dismiss suggestions in batches.
+- **Review duplicates.** Find [identical files or visually similar copies](docs/library-duplicates.md) across sizes, compression levels, and formats. Compare them before moving any to Trash.
 
-Models run locally; images do not need to leave your server. AI features require separate setup and are disabled by default. The 2B embedding service runs on Apple Silicon with MLX. Uploading and browsing work without AI.
+Content search runs **Qwen3-VL-Embedding-2B** locally with [MLX on Apple Silicon](services/mlx-embedding/README.md) or [NVIDIA CUDA](services/cuda-embedding). Filename and manual tag search remain available when the embedding service is offline.
 
-## Photo editing
+## From a shoot to a finished set
 
-- **Basic adjustments**: exposure, contrast, highlights, shadows, temperature, saturation, and more.
-- **Color tools**: eight-color HSL mixer, master and RGB curves, and shadow/midtone/highlight color grading.
-- **Detail tools**: dehaze, luminance and color noise reduction, sharpening, grain, and vignette.
-- **Composition and filters**: free or fixed-ratio crop, rotation, mirror, and custom CUBE / PNG LUT import.
-- **Photo watermarks**: frame and information layouts with editable camera details, shooting settings, and credits.
+Pick a location on the [map](docs/photo-map.md), compare sharpness in a burst, and choose a cover for the group. Play [Live Photos and Motion Photos](docs/live-photos.md), correct people groups, and explore [shooting statistics](docs/photo-statistics.md).
 
-Undo, redo, compare with the original, autosave drafts, and apply editing settings to a batch. Save edits as a separate PNG while keeping the original. RAW editing uses a server-rendered copy.
+The [editor](docs/photo-editor.md) includes cropping, straightening, curves, HSL, color grading, LUTs, and watermarks. Zoom and pan to check details as you work. Drafts save automatically. Apply color settings and a watermark to a batch while keeping each shot’s own camera settings in its caption.
 
-![Photo editing with actual adjustments and the eight-color HSL mixer](docs/screenshots/showcase-editor-hsl.jpg)
+![HSL controls and a watermark preview in the web editor, with Fronalpstock by Hannes Röst](docs/screenshots/editor-en.jpg)
 
-![Watermark layout and finished photo preview](docs/screenshots/showcase-editor-watermark.jpg)
-
-## Asset management
-
-- Tag groups, colors, ratings, and combined filters.
-- Smart folders that collect matching assets automatically.
-- Batch changes, trash recovery, and hidden private content.
-- Import and preview images, camera RAW files, and videos; load large images by visible region.
-
-![Asset details with tags, ratings, source attribution, and file properties](docs/screenshots/showcase-details.jpg)
-
-## Photo management
-
-- Browse by capture date; filter by EXIF, camera, and lens.
-- Explore photos on a GPS map.
-- Local person recognition with manual corrections.
-- Burst and similar-photo groups with sharpness references.
-- Shooting statistics by time, camera, and lens.
-
-![Photo timeline organized by capture month](docs/screenshots/showcase-photos.jpg)
-
-![Photo map with location clusters and photos from a selected location](docs/screenshots/showcase-map.jpg)
-
-Assets and photos have separate workspaces, tags, processing settings, and trash. Use “Send to” to move items between modes.
-
-## Capture and import
-
-- **Drag and drop**: batch import, multipart uploads, and file deduplication.
-- **Web capture**: a Chrome extension that collects original images with their page source and description.
-- **Eagle migration**: preflight checks, resumable import, and result verification.
-
-## Private hosting and shared access across devices
-
-- Store original files and metadata on your own server. No telemetry in the default deployment.
-- Access the same library from the web and desktop clients. Client caching reduces repeated downloads.
-- Private content stays hidden from everyday browsing and search until you enable access.
+Edits leave the original intact. For RAW and HEIC/HEIF, adjust a preview and let the server render a full-resolution copy from the original. In the Photos library, the edit and its source appear in the same group. Download the original or copy a [shareable image up to 4096 pixels on the long edge](docs/image-copy.md).
 
 ## Get started
 
-Deploy the server, then connect through a browser or desktop client.
+**Deploy the server first, then connect your clients.** The server manages imported files. An administrator creates accounts, each with isolated data. Public registration is closed.
 
-- [Server deployment and local AI setup](docs/operations-runbook.md)
-- [Windows / macOS downloads](https://github.com/Seker800/SekerGallery/releases)
-- [Chrome capture extension](plugins/browser-capture/README.md)
-- [Eagle migration](apps/eagle-migrator/README.md)
-- [Supported formats](docs/camera-media.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+1. Follow the [local deployment guide](docs/operations-runbook.md) for macOS and Docker Desktop. For development, use Node.js 22.x (22.12 or newer) and npm 10.
+2. Start the services, create the first administrator, and open `http://localhost:8180`. Import a few photos or [check an existing Eagle library before migration](apps/eagle-migrator/README.md).
+3. Back up the database and original files before upgrading. The client cache alone cannot restore your library.
 
-Early-stage software. Back up your database and original files before upgrading. Screenshots use publicly licensed photographs with demonstration dates, locations, and camera metadata. See [image credits and capture notes](docs/screenshots/README.md).
+**Try the editor without a server.** From the repository root, run the commands below, open the [local editor](http://127.0.0.1:4173/dev/photo-editor), and select **Use high-resolution photograph**. This demo saves only in the current browser.
 
-## License
+```sh
+npm ci
+npm run dev --workspace @sekereagle/web
+```
 
-Main code: [Apache License 2.0](LICENSE). MLX embedding service: [GPL-3.0-only](services/mlx-embedding/LICENSE). See [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) for third-party components and models. Photographs in screenshots retain their original licenses.
+## Clients and releases
 
-An independent community project, not an official Eagle product.
+> In active development · Checked 2026-12-17 against [bf25c6e4](https://github.com/Seker800/SekerGallery/commit/bf25c6e4cb3472bedabbd925a3a5c7c080db9cef)
+
+| Platform                        | Availability                                                                                                                                                                                                                                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Web                             | Served with the backend. The main interface for all four libraries, search, organization, and editing. Available in English and Simplified Chinese.                                                                                                                                        |
+| [macOS / Windows](apps/desktop) | Source version **0.1.10** includes local caching, dragging originals to other apps, and a capture queue. [Public release v0.1.5](https://github.com/Seker800/SekerGallery/releases/tag/v0.1.5) still uses SekerEagle filenames and lacks support for the current capture tools and editor. |
+| [Android](apps/android)         | Source version **0.9.41** supports browsing, camera roll backup, original downloads, and system sharing. No APK is available on GitHub Releases.                                                                                                                                           |
+
+To try the current desktop features, deploy a server from the same revision. Install dependencies at the repository root, then run `npm run start --workspace @sekereagle/desktop`.
+
+[Media formats](docs/camera-media.md) · [Screenshots and credits](docs/screenshots/README.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+The main project uses the [Apache License 2.0](LICENSE). The MLX service uses [GPL-3.0-only](services/mlx-embedding/LICENSE). [Third-party software and models](THIRD_PARTY_NOTICES.md) and photographs retain their respective licenses. Editor photograph © Hannes Röst, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+
+SekerGallery is an independent community project and is not an official Eagle product.

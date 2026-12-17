@@ -1,6 +1,15 @@
 # README 截图与图片来源
 
-截图拍摄于 2026-11-01，使用本机隔离演示实例和真实网页界面；未使用私人图库，未改写截图中的界面或检索结果。
+> 状态：现行 | 核验日期：2026-12-17 | 对应提交：bf25c6e4
+
+## 四图库与编辑器
+
+- [中文工作区](workspace-zh.jpg)和[英文工作区](workspace-en.jpg)使用 Chrome 加载主线网页。账号、列表、文件名与智能文件夹由本机模拟接口提供，40 张演示图片来自下表。画面展示「全部」视图，排列顺序用于排版，不代表检索排名。首屏 Picsum ID 按行依次为 49、177、13、106，27、101、64、10，11、108、191、129，122、25、16、195。
+- [中文编辑器](editor-zh.jpg)和[英文编辑器](editor-en.jpg)来自本地编辑器的 HSL 面板。样片 [Fronalpstock](https://commons.wikimedia.org/wiki/File:Fronalpstock_big.jpg) © Hannes Röst，按 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) 使用。原图已缩小并重新编码，预览缩放显示并附加摄影信息水印。截图中的照片及其改编部分沿用相同许可，详见[样片署名](../../apps/web/src/components/media/photo-editor/fixtures/ATTRIBUTION.md)。
+
+## 早期演示图库
+
+`showcase-*.jpg` 拍摄于 2026-11-01，使用本机隔离演示实例和当时的网页界面。首页保留[真实检索结果](showcase-search.jpg)，其中的导航与当前版本有差异。未使用私人图库，未改写截图中的界面或检索结果。
 
 - 图库包含 60 张不同的公开摄影作品，在素材与照片两种模式各导入一份。展示图经过缩放和部分裁切。
 - 内容检索使用本机 Qwen3-VL-Embedding-2B／MLX 生成的 1024 维图片与文字向量；查询为“海边的建筑”。首个命中使用中性文件名 IMG_0001，没有人工标签。
@@ -11,7 +20,7 @@
 
 ## 图片许可
 
-摄影作品来自 [Lorem Picsum](https://picsum.photos/) 提供的 Unsplash 图片，按 [Unsplash License](https://unsplash.com/license) 使用。截图中的摄影作品保留各自许可，不适用仓库代码的 Apache-2.0 许可。未将整套原图作为仓库资源发布。
+除上方单独署名的 Fronalpstock 样片外，摄影作品来自 [Lorem Picsum](https://picsum.photos/) 提供的 Unsplash 图片，按 [Unsplash License](https://unsplash.com/license) 使用。截图中的摄影作品保留各自许可，不适用仓库代码的 Apache-2.0 许可。未将整套原图作为仓库资源发布。
 
 地图截图保留 Protomaps／OpenStreetMap 署名，数据说明见 [地图来源](../photo-map.md)。
 
