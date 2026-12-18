@@ -1,9 +1,11 @@
+import { getFilterPresentation } from './eagle-filter-presentation';
 import { EagleFilterPopover } from './EagleFilterPopover';
 import { getEagleFilterFields } from '@sekereagle/eagle-filter-core';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
 import { t } from '../../i18n';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
+  IconHeart,
   IconAspectRatio,
   IconCalendar,
   IconClock,
@@ -64,6 +66,7 @@ const PHOTO_QUICK_FILTER_FIELDS: readonly EagleQuickFilterField[] = [
   'CAMERA_MODEL',
   'LENS_MODEL',
   'MANUAL_TAGS',
+  'FAVORITE',
   'FORMAT',
 ];
 const FORMAT_OPTIONS = ['png', 'jpeg', 'webp', 'gif', 'svg', 'pdf', 'mp4', 'mov', 'mp3', 'wav'];
@@ -91,6 +94,7 @@ const FIELD_ICONS: Record<EagleQuickFilterField, Icon> = {
   CITY: IconMapPin,
   CAMERA_MODEL: IconCamera,
   LENS_MODEL: IconAperture,
+  FAVORITE: IconHeart,
   GPS: IconMapPin,
   PERSON: IconUsers,
   COLOR: IconPalette,
@@ -329,6 +333,7 @@ function renderFieldControl(
   options?: Array<{ value: string; label: string }>,
 ) {
   switch (field) {
+    case 'FAVORITE':
     case 'GPS':
     case 'PERSON':
       return (
@@ -343,11 +348,8 @@ function renderFieldControl(
           }
         >
           <option value="">{t('全部')}</option>
-          {(field === 'GPS'
-            ? [
-                { value: 'WITH', label: t('有 GPS') },
-                { value: 'WITHOUT', label: t('无 GPS') },
-              ]
+          {(field !== 'PERSON'
+            ? (getFilterPresentation(field).options ?? [])
             : (options ?? [])
           ).map((option) => (
             <option key={option.value} value={option.value}>

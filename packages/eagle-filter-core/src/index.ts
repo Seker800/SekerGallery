@@ -11,6 +11,7 @@ export type EagleFilterField =
   | 'NAME'
   | 'FORMAT'
   | 'MANUAL_TAGS'
+  | 'FAVORITE'
   | 'RATING'
   | 'WIDTH'
   | 'HEIGHT'
@@ -186,6 +187,14 @@ export const EAGLE_FILTER_FIELDS: readonly EagleFilterFieldDefinition[] = [
     operators: SET_OPERATORS,
     defaultOperator: 'ALL_OF',
     defaultValue: [],
+  },
+  {
+    field: 'FAVORITE',
+    kind: 'SELECT',
+    operators: ['EQUALS'],
+    defaultOperator: 'EQUALS',
+    defaultValue: 'FAVORITED',
+    options: [{ value: 'FAVORITED' }, { value: 'UNFAVORITED' }],
   },
   {
     field: 'RATING',

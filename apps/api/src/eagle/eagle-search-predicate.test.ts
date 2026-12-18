@@ -70,3 +70,35 @@ test('color predicates are exact scoped SQL expressions rather than Lab componen
   assert.ok(sql.values.includes('#ffffff'));
   assert.ok(sql.values.includes('owner'));
 });
+
+test('favorite rules are scoped in all four libraries and reject invalid states', () => {
+  for (const mode of ['MATERIAL', 'PHOTO', 'WORKS', 'TEMPORARY'] as const) {
+    const build = (value: string) =>
+      compileSearchPredicate(
+        buildEagleFilterWhere(
+          {
+            version: 2,
+            conditions: [
+              {
+                id: 'c',
+                match: 'ANY',
+                result: 'MATCH',
+                rules: [{ id: 'r', field: 'FAVORITE', operator: 'EQUALS', value }],
+              },
+            ],
+          },
+          mode,
+        ),
+      );
+    for (const value of ['FAVORITED', 'UNFAVORITED']) {
+      const sql = build(value);
+      assert.match(sql.sql, /EagleManualTag/);
+      assert.match(sql.sql, /ownerId/);
+      assert.match(sql.sql, /libraryMode/);
+      assert.equal(sql.sql.includes('NOT (EXISTS'), value === 'UNFAVORITED');
+      assert.ok(sql.values.includes('收藏'));
+      assert.ok(sql.values.includes('FAVORITE'));
+    }
+    assert.throws(() => build('invalid'), /收藏状态/);
+  }
+});

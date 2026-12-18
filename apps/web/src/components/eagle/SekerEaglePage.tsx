@@ -18,7 +18,12 @@ import { refreshEagleAssetRelations } from './eagle-write-refresh';
 import { EagleUploadQueuePanel } from './EagleUploadQueuePanel';
 import { AsyncViewBoundary } from '../AsyncViewBoundary';
 import { useAssetOperationProgress } from './useAssetOperations';
-import { EagleFavoriteButton, isLibraryFavorite } from './EagleFavoriteButton';
+import {
+  EagleFavoriteButton,
+  isLibraryFavorite,
+  isFavoriteTag,
+  setLibraryFavorite,
+} from './EagleFavoriteButton';
 import { IconChartBar } from '@tabler/icons-react';
 import { EagleSmartFolderStatus } from './EagleSmartFolderStatus';
 import { useEaglePrependAnchor } from './useEaglePrependAnchor';
@@ -283,7 +288,7 @@ export function SekerEaglePage({
   privacyRulesRevision = 0,
   onPrivacyRulesChange,
 }: SekerEaglePageProps) {
-  const { libraryMode } = useLibraryWorkspace();
+  const { libraryMode, api } = useLibraryWorkspace();
   const storeScope = JSON.stringify([ownerId, libraryMode]);
   const {
     api: {
@@ -1341,6 +1346,12 @@ export function SekerEaglePage({
       }
     }
   };
+  const shortcutFavorite = useMutation({
+    mutationFn: ({ ids, enabled }: { ids: string[]; enabled: boolean }) =>
+      setLibraryFavorite(api, ids, enabled),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.root }),
+    onError: (error) => window.alert(error.message),
+  });
   const shortcutState = useRef({
     assets,
     selectedAssetIds,
@@ -1356,8 +1367,7 @@ export function SekerEaglePage({
     trashMutation,
     restoreMutation,
     ratingMutation,
-    batchTagMutation,
-    manualTags,
+    shortcutFavorite,
     selectedManualTagSummaries,
     showUndo,
     openShortcuts: () => setShortcutsOpen(true),
@@ -1377,8 +1387,7 @@ export function SekerEaglePage({
     trashMutation,
     restoreMutation,
     ratingMutation,
-    batchTagMutation,
-    manualTags,
+    shortcutFavorite,
     selectedManualTagSummaries,
     showUndo,
     openShortcuts: () => setShortcutsOpen(true),
@@ -1473,16 +1482,13 @@ export function SekerEaglePage({
       }
       if (event.key.toLowerCase() === 'f' && !event.metaKey && !event.ctrlKey) {
         if (state.libraryView === 'TRASH') return;
-        const favorite = state.manualTags.find((tag) => tag.systemKey === 'FAVORITE');
-        if (!favorite) return;
+
+        if (event.repeat || state.shortcutFavorite.isPending) return;
         event.preventDefault();
         const applied =
-          state.selectedManualTagSummaries.find(({ tag }) => tag.id === favorite.id)?.assetCount ===
+          state.selectedManualTagSummaries.find(({ tag }) => isFavoriteTag(tag))?.assetCount ===
           state.selectedAssetIds.length;
-        state.batchTagMutation.mutate({
-          assetIds: [...state.selectedAssetIds],
-          ...(applied ? { removeTagIds: [favorite.id] } : { addTagIds: [favorite.id] }),
-        });
+        state.shortcutFavorite.mutate({ ids: [...state.selectedAssetIds], enabled: !applied });
         return;
       }
       if (event.key === '?' || (event.key === '/' && event.shiftKey)) {
@@ -2670,7 +2676,7 @@ export function SekerEaglePage({
                             key={asset.id}
                             asset={asset}
                             localOriginal={localCaptures.originals.get(asset.id)}
-                            favorite={libraryMode === 'PHOTO' && isLibraryFavorite(asset)}
+                            favorite={isLibraryFavorite(asset)}
                             stack={photoStacksByCover.get(asset.id)}
                             selected={selectedAssetSet.has(asset.id)}
                             disabled={filterInputsPending || assetsQuery.isPlaceholderData}

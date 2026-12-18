@@ -2301,6 +2301,21 @@ describe('SekerEaglePage', () => {
     fireEvent.keyDown(second, { key: 'ArrowLeft' });
     expect(first).toHaveFocus();
   });
+  it('creates the first favorite with F when the library has no tags', async () => {
+    listEagleManualTagsMock.mockResolvedValue([]);
+    createEagleManualTagMock.mockResolvedValue({ id: 'new-favorite', name: '收藏' });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Owl Reference/ }));
+    fireEvent.keyDown(window, { key: 'f' });
+    await waitFor(() =>
+      expect(batchChangeEagleManualTagsMock).toHaveBeenCalledWith({
+        assetIds: [asset.id],
+        addTagIds: ['new-favorite'],
+        removeTagIds: [],
+      }),
+    );
+    expect(createEagleManualTagMock).toHaveBeenCalledWith({ name: '收藏' });
+  });
   it('toggles the favorite tag with F and opens the shortcut help with ?', async () => {
     listEagleManualTagsMock.mockResolvedValue([
       {

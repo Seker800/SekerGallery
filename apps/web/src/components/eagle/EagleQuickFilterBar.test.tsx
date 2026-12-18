@@ -232,22 +232,29 @@ function shownFields() {
 }
 it('uses photo defaults in order and restores independent customizations when switching and remounting', () => {
   const view = render(scopedBar('PHOTO'));
-  expect(shownFields()).toEqual(['相机筛选', '镜头筛选', '标签筛选', '格式筛选']);
+  expect(shownFields()).toEqual(['相机筛选', '镜头筛选', '标签筛选', '收藏状态筛选', '格式筛选']);
   fireEvent.click(screen.getByRole('button', { name: '添加筛选器' }));
   fireEvent.click(screen.getByRole('button', { name: '取消固定 镜头' }));
   fireEvent.click(screen.getByRole('button', { name: '固定 评分' }));
   view.rerender(scopedBar('MATERIAL'));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(shownFields()).toEqual(['颜色筛选', '标签筛选', '形状筛选', '评分筛选', '格式筛选']);
+  expect(shownFields()).toEqual([
+    '颜色筛选',
+    '标签筛选',
+    '收藏状态筛选',
+    '形状筛选',
+    '评分筛选',
+    '格式筛选',
+  ]);
   fireEvent.click(screen.getByRole('button', { name: '添加筛选器' }));
   fireEvent.click(screen.getByRole('button', { name: '取消固定 颜色' }));
   view.rerender(scopedBar('PHOTO'));
-  expect(shownFields()).toEqual(['相机筛选', '标签筛选', '格式筛选', '评分筛选']);
+  expect(shownFields()).toEqual(['相机筛选', '标签筛选', '收藏状态筛选', '格式筛选', '评分筛选']);
   view.unmount();
   const reloaded = render(scopedBar('PHOTO'));
-  expect(shownFields()).toEqual(['相机筛选', '标签筛选', '格式筛选', '评分筛选']);
+  expect(shownFields()).toEqual(['相机筛选', '标签筛选', '收藏状态筛选', '格式筛选', '评分筛选']);
   reloaded.rerender(scopedBar('MATERIAL'));
-  expect(shownFields()).toEqual(['标签筛选', '形状筛选', '评分筛选', '格式筛选']);
+  expect(shownFields()).toEqual(['标签筛选', '收藏状态筛选', '形状筛选', '评分筛选', '格式筛选']);
 });
 it('keeps saved layouts including an intentionally empty photo toolbar and falls back per mode on corrupt storage', () => {
   window.localStorage.setItem(
@@ -262,7 +269,7 @@ it('keeps saved layouts including an intentionally empty photo toolbar and falls
   view.unmount();
   window.localStorage.setItem('seker-eagle.quick-filter-fields.v1.PHOTO', 'broken json');
   render(scopedBar('PHOTO'));
-  expect(shownFields()).toEqual(['相机筛选', '镜头筛选', '标签筛选', '格式筛选']);
+  expect(shownFields()).toEqual(['相机筛选', '镜头筛选', '标签筛选', '收藏状态筛选', '格式筛选']);
 });
 
 it('camera missing-parameter selection generates an EMPTY rule and can be cleared', () => {

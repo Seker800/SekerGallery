@@ -1,6 +1,6 @@
 const RATING_FIELDS = new Set(['RATING']);
 const METADATA_FIELDS = new Set(['NAME', 'DESCRIPTION', 'SOURCE_URL']);
-const TAG_FIELDS = new Set(['MANUAL_TAGS']);
+const TAG_FIELDS = new Set(['MANUAL_TAGS', 'FAVORITE']);
 
 function hasRuleField(value: unknown, fields: ReadonlySet<string>): boolean {
   if (!value || typeof value !== 'object') return false;

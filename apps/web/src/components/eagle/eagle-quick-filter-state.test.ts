@@ -41,3 +41,20 @@ it('sends date-only boundaries with the device timezone for one-sided ranges', (
     });
   }
 });
+
+it.each(['FAVORITED', 'UNFAVORITED'])(
+  'keeps %s independent of format and manual tags',
+  (favorite) => {
+    const state = {
+      ...createEmptyEagleQuickFilterState(),
+      choices: { FAVORITE: favorite },
+      formats: ['mp4'],
+      manualTagIds: ['tag'],
+    };
+    expect(countActiveEagleQuickFilters(state)).toBe(3);
+    expect(buildEagleQuickFilterQuery(state).conditions.flatMap((c) => c.rules)).toContainEqual(
+      expect.objectContaining({ field: 'FAVORITE', operator: 'EQUALS', value: favorite }),
+    );
+    expect(countActiveEagleQuickFilters(clearEagleQuickFilter(state, 'FAVORITE'))).toBe(2);
+  },
+);

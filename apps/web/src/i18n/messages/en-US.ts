@@ -749,6 +749,8 @@ export const enUS = {
   '文件较大，建议先下载原文件。': 'This file is large. Download the original first.',
   '无法生成分享图，请重试。': 'Could not generate the share image. Please retry.',
   '分享图格式不正确，请重试。': 'The share image has an unexpected format. Please retry.',
+  收藏状态: 'Favorite status',
+  未收藏: 'Not favorited',
   已收藏: 'Favorited',
   '当前环境不支持系统分享，可先下载原文件。':
     'System sharing is unavailable here. Download the original to share it.',
@@ -1783,7 +1785,8 @@ export const enUS = {
     'Video playback preview is not generated yet. The original is saved.',
   预览图尚未生成: 'Preview not generated yet.',
   原始文件名: 'Original Filename',
-  '无法读取原文件。请允许相册访问该文件，或从微信复制图片后粘贴，也可以先另存再导入。': 'Cannot read the original file. Allow access, copy and paste the image from WeChat, or save it locally before importing.',
+  '无法读取原文件。请允许相册访问该文件，或从微信复制图片后粘贴，也可以先另存再导入。':
+    'Cannot read the original file. Allow access, copy and paste the image from WeChat, or save it locally before importing.',
   '原文件拖出失败。': 'Failed to drag original file out.',
   '运行、调度与记录': 'Run, schedule, and record',
   运行中: 'Processing',

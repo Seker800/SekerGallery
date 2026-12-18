@@ -5,6 +5,7 @@ export const fields: Record<EagleFilterField, MessageId> = {
   CITY: '城市（已确认补充）',
   CAMERA_MODEL: '相机',
   LENS_MODEL: '镜头',
+  FAVORITE: '收藏状态',
   GPS: 'GPS',
   PERSON: '人物',
   NAME: '名称',
@@ -46,6 +47,8 @@ export const operators: Record<EagleFilterOperator, MessageId> = {
   SIMILAR: '相似于',
 };
 export const options: Record<string, MessageId> = {
+  FAVORITED: '已收藏',
+  UNFAVORITED: '未收藏',
   WITH: '有 GPS',
   WITHOUT: '无 GPS',
   LANDSCAPE: '横向',

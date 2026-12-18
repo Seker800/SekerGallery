@@ -15,19 +15,22 @@ type FavoriteApi = Pick<
 >;
 // Persisted names are independent of the display language and scoped by the existing API.
 const FAVORITE_TAG = tForLocale('zh-CN', '收藏');
+export function isFavoriteTag(tag: { name: string; systemKey?: string | null }) {
+  return tag.systemKey === 'FAVORITE' || (!tag.systemKey && tag.name === FAVORITE_TAG);
+}
 export function isLibraryFavorite(asset: EagleAssetListItem) {
-  return asset.manualTags?.some((tag) => tag.name === FAVORITE_TAG) ?? false;
+  return asset.manualTags?.some(isFavoriteTag) ?? false;
 }
 export async function setLibraryFavorite(api: FavoriteApi, assetIds: string[], enabled: boolean) {
   if (!assetIds.length) return;
-  let tag = (await api.listEagleManualTags()).find((item) => item.name === FAVORITE_TAG);
+  let tag = (await api.listEagleManualTags()).find(isFavoriteTag);
   if (enabled && !tag) {
     try {
       tag = await api.createEagleManualTag({ name: FAVORITE_TAG });
     } catch (reason) {
       if (!(reason && typeof reason === 'object' && 'status' in reason && reason.status === 409))
         throw reason;
-      tag = (await api.listEagleManualTags()).find((item) => item.name === FAVORITE_TAG);
+      tag = (await api.listEagleManualTags()).find(isFavoriteTag);
       if (!tag) throw reason;
     }
   }

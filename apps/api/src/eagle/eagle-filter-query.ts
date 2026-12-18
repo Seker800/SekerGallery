@@ -139,6 +139,17 @@ function buildRuleWhere(rule: EagleFilterRule, context: FilterContext): AssetSea
         : { format: readString(rule).toLowerCase() };
     case 'MANUAL_TAGS':
       return buildTagWhere(rule);
+    case 'FAVORITE': {
+      const value = readString(rule);
+      if (value !== 'FAVORITED' && value !== 'UNFAVORITED')
+        throw new BadRequestException('收藏状态无效。');
+      const link = {
+        tag: {
+          is: { OR: [{ systemKey: 'FAVORITE' }, { systemKey: null, normalizedName: '收藏' }] },
+        },
+      };
+      return { manualTagLinks: value === 'FAVORITED' ? { some: link } : { none: link } };
+    }
     case 'RATING':
       return buildRatingWhere(rule);
     case 'WIDTH':

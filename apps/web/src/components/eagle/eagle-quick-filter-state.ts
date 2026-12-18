@@ -23,7 +23,7 @@ export interface EagleQuickDateRange {
   to: string;
 }
 export interface EagleQuickFilterState {
-  choices?: Partial<Record<'GPS' | 'PERSON', string>>;
+  choices?: Partial<Record<'FAVORITE' | 'GPS' | 'PERSON', string>>;
   presence?: Partial<Record<EagleQuickTextField, 'EMPTY' | 'NOT_EMPTY'>>;
   color?: string;
   manualTagIds: string[];
@@ -38,6 +38,7 @@ export interface EagleQuickFilterState {
 export const DEFAULT_EAGLE_QUICK_FILTER_FIELDS: readonly EagleQuickFilterField[] = [
   'COLOR',
   'MANUAL_TAGS',
+  'FAVORITE',
   'SHAPE',
   'RATING',
   'FORMAT',
@@ -46,6 +47,7 @@ export const EAGLE_QUICK_FILTER_FIELD_LABELS: Record<EagleQuickFilterField, stri
   CITY: t('城市（已确认补充）'),
   CAMERA_MODEL: t('相机'),
   LENS_MODEL: t('镜头'),
+  FAVORITE: t('收藏状态'),
   GPS: 'GPS',
   PERSON: t('人物'),
   COLOR: t('颜色'),
@@ -101,6 +103,7 @@ export function isEagleQuickFilterActive(
   field: EagleQuickFilterField,
 ): boolean {
   switch (field) {
+    case 'FAVORITE':
     case 'GPS':
     case 'PERSON':
       return Boolean(state.choices?.[field]);
@@ -141,6 +144,12 @@ export function summarizeEagleQuickFilter(
   field: EagleQuickFilterField,
 ): string | undefined {
   switch (field) {
+    case 'FAVORITE':
+      return state.choices?.FAVORITE === 'FAVORITED'
+        ? t('已收藏')
+        : state.choices?.FAVORITE === 'UNFAVORITED'
+          ? t('未收藏')
+          : undefined;
     case 'GPS':
     case 'PERSON':
       return field === 'GPS'
@@ -205,6 +214,7 @@ export function clearEagleQuickFilter(
   field: EagleQuickFilterField,
 ): EagleQuickFilterState {
   switch (field) {
+    case 'FAVORITE':
     case 'GPS':
     case 'PERSON':
       return { ...state, choices: { ...state.choices, [field]: undefined } };
@@ -305,7 +315,7 @@ export function buildEagleQuickFilterQuery(
     if (presence) addRule(field, presence, undefined);
     else if (value) addRule(field, 'CONTAINS', value);
   }
-  for (const field of ['GPS', 'PERSON'] as const) {
+  for (const field of ['GPS', 'PERSON', 'FAVORITE'] as const) {
     const value = state.choices?.[field];
     if (value) addRule(field, 'EQUALS', value);
   }

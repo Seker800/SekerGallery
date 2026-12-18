@@ -72,7 +72,7 @@ export const searchPredicateModels: Readonly<Record<string, Model>> = {
   manualLink: model('EagleAssetManualTag', 'ownerId libraryMode assetId tagId', {
     tag: one('tag', 'tagId', 'id'),
   }),
-  tag: model('EagleManualTag', 'id ownerId libraryMode normalizedName'),
+  tag: model('EagleManualTag', 'id ownerId libraryMode normalizedName systemKey'),
   analysis: model(
     'EagleAssetColorAnalysis',
     'id ownerId libraryMode assetId isCurrent processorVersion status',
