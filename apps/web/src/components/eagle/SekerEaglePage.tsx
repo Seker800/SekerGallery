@@ -1,9 +1,4 @@
-import {
-  captureMediaUrl,
-  LocalCaptureCard,
-  LocalCapturePreview,
-  useLocalCaptureCards,
-} from './LocalCaptureCards';
+import { captureMediaUrl, useLocalCaptureCards } from './LocalCaptureCards';
 import { librarySendLabel } from '../../lib/library-labels';
 import { EagleTrashConfirmation } from './EagleTrashConfirmation';
 import { EagleConfirmationDialog } from './EagleConfirmationDialog';
@@ -906,8 +901,6 @@ export function SekerEaglePage({
   const localCaptures = useLocalCaptureCards(
     libraryMode === 'TEMPORARY' && libraryView !== 'TRASH' ? storeScope : null,
     assets,
-    search,
-    libraryView === 'ACTIVE' && !browserCursor && !activeFilterCount && !activeSmartFolderId,
   );
   const resolveCaptureSource = useCallback(
     (assetId: string) => {
@@ -921,21 +914,7 @@ export function SekerEaglePage({
       resolveCaptureSource(asset.id) ?? getEaglePreviewContentUrl(asset),
     [resolveCaptureSource],
   );
-  const layoutAssets = useMemo(
-    () =>
-      localCaptures.pending.size
-        ? [
-            ...Array.from(localCaptures.pending.keys(), (id) => ({
-              id,
-              width: null,
-              height: null,
-            })),
-            ...assets,
-          ]
-        : assets,
-    [assets, localCaptures.pending],
-  );
-  const { containerRef: masonryRef, layout: masonryLayout } = useEagleMasonryLayout(layoutAssets, {
+  const { containerRef: masonryRef, layout: masonryLayout } = useEagleMasonryLayout(assets, {
     targetCardWidth: thumbnailSize,
     strategy: compact ? 'square' : isPhotoTimeline ? 'justified' : 'masonry',
     sectionKeys: timelineSectionKeys,
@@ -2578,7 +2557,7 @@ export function SekerEaglePage({
                     )}
                     {!assetsQuery.isLoading &&
                     !assetsQuery.isError &&
-                    layoutAssets.length === 0 &&
+                    assets.length === 0 &&
                     activeSmartFolder?.semanticState &&
                     !activeSmartFolder.semanticState.hasResults &&
                     activeSmartFolder.semanticState.status !== 'READY' ? (
@@ -2590,7 +2569,7 @@ export function SekerEaglePage({
                     ) : null}
                     {!assetsQuery.isLoading &&
                       !assetsQuery.isError &&
-                      layoutAssets.length === 0 &&
+                      assets.length === 0 &&
                       !(
                         activeSmartFolder?.semanticState &&
                         !activeSmartFolder.semanticState.hasResults &&
@@ -2658,17 +2637,6 @@ export function SekerEaglePage({
                         </h2>
                       ))}
                       {visibleMasonryItems.map((masonryItem) => {
-                        const local = localCaptures.pending.get(masonryItem.id);
-                        if (local)
-                          return (
-                            <LocalCaptureCard
-                              key={local.id}
-                              item={local}
-                              layout={masonryItem}
-                              open={localCaptures.open}
-                              drag={localCaptures.drag}
-                            />
-                          );
                         const asset = assetsById.get(masonryItem.id);
                         if (!asset) return null;
                         return (
@@ -2692,12 +2660,6 @@ export function SekerEaglePage({
                         );
                       })}
                     </div>
-                    {localCaptures.preview && (
-                      <LocalCapturePreview
-                        item={localCaptures.preview}
-                        close={localCaptures.close}
-                      />
-                    )}
                     <div ref={pageSentinelRef} className={styles.pageSentinel} aria-hidden="true" />
                     {assetsQuery.isFetchingNextPage && (
                       <div className={styles.pageLoading}>{t('正在加载更多素材…')}</div>

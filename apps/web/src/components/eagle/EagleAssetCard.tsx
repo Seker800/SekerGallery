@@ -71,9 +71,9 @@ function EagleAssetCardView({
       disabled={disabled}
       data-asset-id={asset.id}
       type="button"
-      className={`${styles.assetCard} ${selected ? styles.assetCardSelected : ''}${favorite ? `，${t('已收藏')}` : ''}`}
+      className={`${styles.assetCard} ${selected ? styles.assetCardSelected : ''}`}
       aria-pressed={selected}
-      aria-label={`${asset.displayName}，${asset.format.toUpperCase()}${stack ? `，${t('照片组，共 {{value1}} 张', { value1: stack.assetIds.length })}` : ''}`}
+      aria-label={`${asset.displayName}，${asset.format.toUpperCase()}${favorite ? `，${t('已收藏')}` : ''}${stack ? `，${t('照片组，共 {{value1}} 张', { value1: stack.assetIds.length })}` : ''}`}
       draggable={dragEnabled}
       style={
         layout
