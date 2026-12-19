@@ -47,7 +47,7 @@ x-api-environment: &api-environment
 
 services:
   postgres:
-    image: pgvector/pgvector:0.8.6-pg16
+    image: pgvector/pgvector:1.0.0-pg16
     logging: *bounded-logging
     platform: linux/arm64
     restart: unless-stopped
