@@ -1,7 +1,7 @@
 # CUDA wheels are obtained from the official cu128 index and verified separately.
 torch==2.13.0
 torchvision==0.28.0
-transformers==5.15.0
+transformers==5.25.0
 fastapi==0.141.1
 uvicorn==0.52.4
 pillow==13.0.0
