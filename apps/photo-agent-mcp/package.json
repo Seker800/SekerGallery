@@ -11,8 +11,8 @@
     "build": "node --check main.mjs && node --check server.mjs && node --check credentials.mjs"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@hono/node-server": "^2.1.13",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "^4.6.7"
   }
 }
