@@ -4,7 +4,7 @@ import {
   isObjectRangeNotSatisfiableError,
   RangeNotSatisfiableException,
 } from '../common/range-parser';
-import type { LibraryMode } from '@prisma/client';
+import { Prisma, type EagleAssetRendition, type LibraryMode } from '@prisma/client';
 import { LIBRARY_MODE } from './library-mode';
 import { Injectable, NotFoundException, Inject } from '@nestjs/common';
 import { Readable } from 'node:stream';
@@ -66,25 +66,26 @@ export class EagleMediaService {
     abortSignal?: AbortSignal,
     range?: string,
   ) {
-    const rendition = await this.prisma.eagleAssetRendition.findFirst({
-      where: {
-        ownerId,
-        assetId,
-        id: renditionId,
-        status: 'READY',
-        asset: visibleAssetWhere(ownerId, this.libraryMode, includePrivate, 'media'),
-        libraryMode: this.libraryMode,
-      },
-      select: {
-        storageKey: true,
-        mimeType: true,
-        kind: true,
-        revision: true,
-        byteSize: true,
-        asset: { select: { isPrivate: true, mediaRevision: true } },
-      },
-    });
-    if (!rendition || rendition.revision !== rendition.asset.mediaRevision) {
+    // One snapshot for the media visibility rule, current revision and cache
+    // eligibility. Trash stays readable until purge, as in visibleAssetWhere('media').
+    const [rendition] = await this.prisma.$queryRaw<
+      Array<
+        Pick<EagleAssetRendition, 'storageKey' | 'mimeType' | 'kind' | 'byteSize'> & {
+          isPrivate: boolean;
+        }
+      >
+    >(Prisma.sql`
+      SELECT r."storageKey", r."mimeType", r.kind, r."byteSize", a."isPrivate"
+      FROM "EagleAssetRendition" r
+      JOIN "EagleAsset" a ON a.id = r."assetId"
+        AND a."ownerId" = r."ownerId" AND a."libraryMode" = r."libraryMode"
+        AND a."mediaRevision" = r.revision
+      WHERE r.id = ${renditionId} AND r."assetId" = ${assetId}
+        AND r."ownerId" = ${ownerId} AND r."libraryMode" = ${this.libraryMode}::"LibraryMode"
+        AND r.status = 'READY' AND a."purgeAfter" IS NULL
+        AND (${includePrivate} OR NOT a."isPrivate")
+    `);
+    if (!rendition) {
       throw new NotFoundException('预览文件不存在。');
     }
     let parsedRange: string | undefined;
@@ -109,8 +110,7 @@ export class EagleMediaService {
           range: parsedRange,
           fullSize: rendition.byteSize,
           ifNoneMatch,
-          desktopCacheEligible:
-            !rendition.asset.isPrivate && rendition.mimeType.startsWith('image/'),
+          desktopCacheEligible: !rendition.isPrivate && rendition.mimeType.startsWith('image/'),
           abortSignal,
         },
       );

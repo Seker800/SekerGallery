@@ -81,15 +81,14 @@ test('media lookup permits private assets only during an active visibility windo
 test('conditional media reads preserve an object-storage not-modified response', async () => {
   const service = new EagleMediaService(
     {
-      eagleAssetRendition: {
-        findFirst: async () => ({
+      $queryRaw: async () => [
+        {
           storageKey: 'users/owner-a/assets/asset-1/renditions/1/preview.webp',
           mimeType: 'image/webp',
           kind: 'PREVIEW',
-          revision: 2,
-          asset: { isPrivate: false, mediaRevision: 2 },
-        }),
-      },
+          isPrivate: false,
+        },
+      ],
     } as never,
     {
       getObject: async () => {
@@ -113,15 +112,14 @@ test('conditional media reads preserve an object-storage not-modified response',
 test('derived-media persistence eligibility comes from the actual asset, not session capability', async () => {
   const service = new EagleMediaService(
     {
-      eagleAssetRendition: {
-        findFirst: async () => ({
+      $queryRaw: async () => [
+        {
           storageKey: 'users/owner-a/assets/private/renditions/1/preview.webp',
           mimeType: 'image/webp',
           kind: 'PREVIEW',
-          revision: 2,
-          asset: { isPrivate: true, mediaRevision: 2 },
-        }),
-      },
+          isPrivate: true,
+        },
+      ],
     } as never,
     {
       getObject: async () => ({ Body: {}, ContentType: 'image/webp', ContentLength: 3 }),
@@ -138,14 +136,9 @@ test('old rendition revisions are hidden before object storage access', async ()
   let objectRead = false;
   const service = new EagleMediaService(
     {
-      eagleAssetRendition: {
-        findFirst: async () => ({
-          storageKey: 'users/owner-a/assets/asset-1/renditions/1/preview.webp',
-          mimeType: 'image/webp',
-          kind: 'PREVIEW',
-          revision: 1,
-          asset: { isPrivate: false, mediaRevision: 2 },
-        }),
+      $queryRaw: async (sql: { text: string }) => {
+        assert.match(sql.text, /a\."mediaRevision" = r\.revision/);
+        return [];
       },
     } as never,
     {
@@ -268,18 +261,18 @@ test('camera playback ranges preserve mode authorization and private cache polic
   let query: any;
   let options: any;
   const prisma = {
-    eagleAssetRendition: {
-      findFirst: async (input: any) => {
-        query = input;
-        return {
+    $queryRaw: async (input: any) => {
+      query = input;
+      return [
+        {
           storageKey: 'users/owner-a/assets/video/renditions/1/preview.mp4',
           mimeType: 'video/mp4',
           kind: 'PREVIEW',
           revision: 1,
           byteSize: 100n,
-          asset: { mediaRevision: 1, isPrivate: false },
-        };
-      },
+          isPrivate: false,
+        },
+      ];
     },
   };
   const storage = {
@@ -303,14 +296,13 @@ test('camera playback ranges preserve mode authorization and private cache polic
     undefined,
     'bytes=0-15',
   );
-  assert.equal(query.where.libraryMode, 'PHOTO');
-  assert.equal(query.where.ownerId, 'owner-a');
+  assert.deepEqual(query.values, ['preview', 'video', 'owner-a', 'PHOTO', false]);
   assert.equal(options.range, 'bytes=0-15');
   assert.equal(media.fullSize, 100n);
   assert.equal(media.desktopCacheEligible, false);
   let reads = 0;
   const denied = new EagleMediaService(
-    { eagleAssetRendition: { findFirst: async () => null } } as never,
+    { $queryRaw: async () => [] } as never,
     {
       getObject: async () => {
         reads++;

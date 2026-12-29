@@ -271,6 +271,7 @@ try {
   // while every fixture owns and cleans only its synthetic owner resources.
   for (const file of [
     'scripts/testing/read-path-performance.test.mjs',
+    'scripts/testing/rendition-read.test.mjs',
     'scripts/testing/workspace-change-performance.test.mjs',
     'scripts/testing/upload-recovery-performance.test.mjs',
     'scripts/testing/upload-finalization-queue.test.mjs',
