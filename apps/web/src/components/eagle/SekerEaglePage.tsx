@@ -942,11 +942,6 @@ export function SekerEaglePage({
     },
     [localCaptures.originals],
   );
-  const resolveViewerPreview = useCallback(
-    (asset: EagleAssetListItem) =>
-      resolveCaptureSource(asset.id) ?? getEaglePreviewContentUrl(asset),
-    [resolveCaptureSource],
-  );
   const { containerRef: masonryRef, layout: masonryLayout } = useEagleMasonryLayout(assets, {
     targetCardWidth: thumbnailSize,
     strategy: compact ? 'square' : isPhotoTimeline ? 'justified' : 'masonry',
@@ -1056,8 +1051,11 @@ export function SekerEaglePage({
   const smartFolders = smartFoldersQuery.data ?? [];
   const previewAssets = imagePreview.context ?? assets;
   const previewAssetsById = useMemo(
-    () => new Map(previewAssets.map((asset) => [asset.id, asset])),
-    [previewAssets],
+    () =>
+      previewAssets === assets
+        ? assetsById
+        : new Map(previewAssets.map((asset) => [asset.id, asset])),
+    [previewAssets, assets, assetsById],
   );
   const previewAsset = previewAssetId ? (previewAssetsById.get(previewAssetId) ?? null) : null;
   const previewImageAssetId = imagePreview.previewImage?.assetId;
@@ -1515,7 +1513,7 @@ export function SekerEaglePage({
     previewAssets,
     imagePreview.previewImage,
     imagePreview.setPreviewImage,
-    resolveViewerPreview,
+    resolveCaptureSource,
   );
   useEffect(() => {
     const current = imagePreview.previewImage;
