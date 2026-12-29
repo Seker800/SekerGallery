@@ -257,6 +257,23 @@ describe('MediaCacheController', () => {
     expect(fetchUpstream).toHaveBeenCalledTimes(2);
   });
 
+  it('opens one lease per reader and none for a cold cache write', async () => {
+    const acquire = vi.spyOn(engine, 'acquire');
+    const release = vi.spyOn(engine, 'release');
+    const controller = createController(
+      engine,
+      async () => eligibleResponse('image'),
+      () => now,
+    );
+    const result = await controller.resolve(mediaUrl);
+    if (result.source !== 'cache') throw new Error('Expected cache population');
+    expect(result.cacheResult).toBe('MISS');
+    expect(acquire).toHaveBeenCalledTimes(2); // initial miss and the real reader
+    expect(release).not.toHaveBeenCalled();
+    await engine.release(result.leaseId);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it('deduplicates concurrent cache misses for the same immutable media key', async () => {
     let releaseFetch!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -275,6 +292,8 @@ describe('MediaCacheController', () => {
 
     expect(fetchUpstream).toHaveBeenCalledTimes(1);
     expect(results.map(({ source }) => source).sort()).toEqual(['cache', 'cache']);
+    const leases = results.flatMap((r) => (r.source === 'cache' ? [r.leaseId] : []));
+    expect(new Set(leases).size).toBe(2);
     for (const result of results) {
       if (result.source === 'upstream') expect(await result.response.text()).toBe('one-download');
       if (result.source === 'cache') engine.release(result.leaseId);

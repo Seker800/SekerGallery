@@ -273,8 +273,7 @@ export class MediaCacheController {
       if (isTransientRevalidationFailure(response.status)) return;
       if (isCacheable(response, media)) {
         await this.cache.invalidate(keyHash).catch(() => false);
-        const result = await this.populateResponse(media, keyHash, namespaceId, response);
-        if (result.source === 'cache') await this.cache.release(result.leaseId);
+        await this.populateResponse(media, keyHash, namespaceId, response);
         return;
       }
       await this.revoke(media, namespaceId, response.status);
@@ -322,9 +321,7 @@ export class MediaCacheController {
           upstreamResponse = response;
           return;
         }
-        const result = await this.populateResponse(media, keyHash, namespaceId, response);
-        if (result.source === 'cache') await this.cache.release(result.leaseId);
-        else if (result.source === 'upstream') upstreamResponse = result.response;
+        upstreamResponse = await this.populateResponse(media, keyHash, namespaceId, response);
       })
       .finally(() => {
         this.populating.delete(keyHex);
@@ -332,6 +329,10 @@ export class MediaCacheController {
     this.populating.set(keyHex, populate);
     await waitForSignal(populate, signal);
     if (upstreamResponse) return { source: 'upstream', response: upstreamResponse };
+    return this.openCommitted(keyHash, namespaceId);
+  }
+
+  private async openCommitted(keyHash: Buffer, namespaceId: string): Promise<MediaResolution> {
     const hit = await this.cache.acquire(keyHash, namespaceId, this.now());
     return hit
       ? cacheResolution(hit, 'MISS')
@@ -368,19 +369,24 @@ export class MediaCacheController {
     }
     await this.cache.invalidate(keyHash);
     if (!isCacheable(response, media)) return { source: 'upstream', response };
-    return this.populateResponse(media, keyHash, namespaceId, response);
+    const upstream = await this.populateResponse(media, keyHash, namespaceId, response);
+    return upstream
+      ? { source: 'upstream', response: upstream }
+      : this.openCommitted(keyHash, namespaceId);
   }
 
+  /** Writers never own a read lease. Only a live reader opens the committed
+   * file. Return an untouched response if the cache cannot accept the write. */
   private async populateResponse(
     media: DesktopMediaIdentity,
     keyHash: Buffer,
     namespaceId: string,
     response: Response,
-  ): Promise<MediaResolution> {
+  ): Promise<Response | null> {
     const expectedLength = cacheableLength(response, maximumCacheBytes(media));
     const contentType = response.headers.get('content-type');
     if (expectedLength === null || !contentType || !response.body) {
-      return { source: 'upstream', response };
+      return response;
     }
     const now = this.now();
     let writeId: string;
@@ -394,7 +400,7 @@ export class MediaCacheController {
         now,
       });
     } catch {
-      return { source: 'upstream', response };
+      return response;
     }
     try {
       const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
@@ -417,10 +423,7 @@ export class MediaCacheController {
       await this.cache.abort(writeId);
       throw error;
     }
-    const hit = await this.cache.acquire(keyHash, namespaceId, this.now());
-    return hit
-      ? cacheResolution(hit, 'MISS')
-      : { source: 'error', status: 502, message: '缓存提交后不可用。' };
+    return null;
   }
 }
 

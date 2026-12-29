@@ -16,6 +16,7 @@ interface ActiveWrite {
   keyHex: string;
   expectedLength: number;
   pending: PendingCacheFile;
+  committingBytes?: number;
 }
 
 export class CacheEngine {
@@ -152,6 +153,9 @@ export class CacheEngine {
       throw new Error('缓存媒体长度与上游声明不一致。');
     }
     try {
+      // Keep the allocation visible across close + rename until commitReady
+      // and finishWrite transfer accounting to SQLite in the same turn.
+      active.committingBytes = allocationForStat(current.size, Number(current.blocks ?? 0));
       const committed = await this.store.commitPartial(active.pending);
       this.index.commitReady(active.pending.keyHash, {
         logicalBytes: committed.logicalBytes,
@@ -351,19 +355,28 @@ export class CacheEngine {
   }
 
   async getPhysicalUsageBytes(): Promise<number> {
-    const mediaBytes = this.index.getTotalStats().allocatedBytes;
-    if (!this.accountInfrastructureBytes) return mediaBytes;
+    if (!this.accountInfrastructureBytes) return this.index.getTotalStats().allocatedBytes;
     const infrastructurePaths = [this.indexPath, `${this.indexPath}-wal`, `${this.indexPath}-shm`];
-    const infrastructure = await Promise.all(
-      infrastructurePaths.map((candidate) => allocatedBytes(candidate)),
-    );
-    const partials = await Promise.all(
-      [...this.activeWrites.values()].map(async ({ pending }) => {
-        const details = await pending.handle.stat();
-        return allocationForStat(details.size, Number(details.blocks ?? 0));
-      }),
-    );
-    return mediaBytes + sum(infrastructure) + sum(partials);
+    // Never inspect a handle owned by a concurrent writer. A partial can be
+    // renamed or abandoned during stat, so reconcile it with live state below.
+    const [infrastructure, partials] = await Promise.all([
+      Promise.all(infrastructurePaths.map(allocatedBytes)),
+      Promise.all(
+        [...this.activeWrites.values()].map(
+          async (write) =>
+            [
+              write,
+              write.committingBytes ?? (await allocatedBytes(write.pending.partialPath)),
+            ] as const,
+        ),
+      ),
+    ]);
+    const sampled = new Map(partials);
+    let bytes = this.index.getTotalStats().allocatedBytes + sum(infrastructure);
+    for (const write of this.activeWrites.values()) {
+      bytes += write.committingBytes ?? sampled.get(write) ?? 0;
+    }
+    return bytes;
   }
 
   releaseAllForTesting(): void {

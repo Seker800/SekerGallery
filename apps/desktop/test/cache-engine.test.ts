@@ -1,7 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CacheStore } from '../src/utility/cache/cache-store';
 import { CacheEngine } from '../src/utility/cache/cache-engine';
 
 const namespaceA = 'a'.repeat(64);
@@ -166,6 +167,32 @@ describe('CacheEngine', () => {
     engine.release(hit!.leaseId);
     await expect(engine.invalidate(hash(9))).resolves.toBe(true);
     await expect(engine.invalidate(hash(9))).resolves.toBe(false);
+  });
+
+  it('counts a renamed file once while another write checks disk usage', async () => {
+    const cache = new CacheEngine({
+      cacheRoot: path.join(root, 'concurrent'),
+      limitBytes: 32 * 1024 ** 2,
+      enforceDiskSafety: false,
+    });
+    await cache.initialize();
+    const before = await cache.getPhysicalUsageBytes();
+    const commit = vi
+      .spyOn(CacheStore.prototype, 'commitPartial')
+      .mockImplementationOnce(async function (this: CacheStore, pending) {
+        const file = await this.commitPartial(pending);
+        // The file handle is closed but the SQLite ready row is not published yet.
+        const usage = await cache.getPhysicalUsageBytes();
+        expect(usage).toBeGreaterThanOrEqual(before + file.allocatedBytes);
+        return file;
+      });
+    try {
+      await writeReady(cache, 1, namespaceA, 'x'.repeat(1024 ** 2));
+      expect(cache.getStats().entryCount).toBe(1);
+    } finally {
+      commit.mockRestore();
+      await cache.close();
+    }
   });
 
   it('includes index files in the physical quota and rejects writes below the disk safety line', async () => {

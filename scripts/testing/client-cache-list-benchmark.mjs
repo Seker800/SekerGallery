@@ -72,7 +72,9 @@ try {
       const identity={ownerId:'fixture',deploymentId:'d'.repeat(64)};
       const snapshot=new MediaSnapshotAuthorization({authenticatedOwner:async()=>identity,fetch:(path,init)=>session.defaultSession.fetch(origin+path,init)});
       const limiter=new MediaRequestLimiter(6,64);
-      const controller=new MediaCacheController({serverUrl:origin,cache,authenticatedOwner:async()=>identity,canReadLocal:(media,owner,file)=>enabled&&snapshot.allows(media,owner,file),fetchUpstream:(path,options)=>limiter.fetch(signal=>session.defaultSession.fetch(origin+path,{signal,headers:{'cache-control':'no-store',...(options.ifNoneMatch?{'if-none-match':options.ifNoneMatch}:{})}}),options.signal)});
+      // The control group measures blocking revalidation. Without this explicit
+      // denial a warm rendition is served optimistically during the network check.
+      const controller=new MediaCacheController({deniesLocal:()=>!enabled,cache,authenticatedOwner:async()=>identity,canReadLocal:(media,owner,file)=>enabled&&snapshot.allows(media,owner,file),fetchUpstream:(path,options)=>limiter.fetch(signal=>session.defaultSession.fetch(origin+path,{signal,headers:{'cache-control':'no-store',...(options.ifNoneMatch?{'if-none-match':options.ifNoneMatch}:{})}}),options.signal)});
       protocol.handle('sekereagle-media',async request=>{
         if(!isAllowedMediaOrigin(origin,request.headers.get('origin')))return new Response(null,{status:403});
         const result=await controller.resolve(request.url,request.signal);
@@ -95,7 +97,12 @@ try {
       try {
         await window.loadURL(origin);
         // Warm only the disposable disk cache; every later read still enters the protocol.
-        for(const mode of ['MATERIAL','PHOTO'])await run(mode);
+        for(const mode of ['MATERIAL','PHOTO']){
+          counts={lists:0,bodies:0,validations:0};
+          const cold=await run(mode);
+          if(counts.bodies!==24 || counts.validations!==0 || !cold.results.every(r=>r==='MISS'))
+            throw new Error('Unexpected cold downloads '+JSON.stringify({mode,counts,results:cold.results}));
+        }
         const evidence=[];
         for(const latency of [0,30,80])for(const mode of ['MATERIAL','PHOTO'])for(let repetition=0;repetition<5;repetition++){
           delay=latency;
