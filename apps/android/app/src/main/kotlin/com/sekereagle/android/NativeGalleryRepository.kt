@@ -822,6 +822,23 @@ class NativeGalleryRepository(
 
     internal fun imageVersion(path: String?): String? = path?.let { imageVersions.get(it) }
 
+    private fun imageKey(path: String, full: Boolean, version: String?, ticket: Long) =
+        "$scope:$full:$path:$version:$ticket"
+
+    /** Never start a second download just to provide a transition image. */
+    internal fun warmThumbnail(asset: NativeAsset): Bitmap? {
+        val path = asset.thumbnail ?: return null
+        val version = asset.cacheVersion ?: return null
+        val epoch = runCatching { session.authorizationEpoch() }.getOrNull() ?: return null
+        val key = imageKey(path, false, version, disk?.generation ?: 0)
+        val bitmap = cache.get(key) ?: return null
+        return runCatching {
+                session.checkAuthorization(epoch)
+                bitmap
+            }
+            .getOrNull()
+    }
+
     suspend fun image(
         path: String,
         full: Boolean,
@@ -834,7 +851,7 @@ class NativeGalleryRepository(
             val ticket = disk?.generation ?: 0
             val statisticsTicket = disk?.statisticsTicket() ?: 0
             val version = sourceVersion
-            val key = "$scope:$full:$path:$version:$ticket"
+            val key = imageKey(path, full, version, ticket)
             val id = version?.let { disk?.identity(scope, path, it) }
             fun record(outcome: NativeCacheStatistics.Outcome) {
                 if (id != null) disk?.record(outcome, statisticsTicket)
@@ -1027,8 +1044,8 @@ class NativeGalleryRepository(
         return NativeAsset(
             id,
             json.optString("displayName", json.optString("originalName")),
-            date?.format(DateTimeFormatter.ofPattern("yyyy年M月d日")) ?: "日期未知",
-            date?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "",
+            date?.format(dayFormat) ?: "日期未知",
+            date?.format(timeFormat) ?: "",
             json.optInt("width", 1),
             json.optInt("height", 1),
             pathForWidth("THUMBNAIL", if (largeThumbnails) 512 else 256)
@@ -1038,7 +1055,7 @@ class NativeGalleryRepository(
             json.optString("mimeType").startsWith("video/"),
             json.optInt("mediaRevision"),
             json.optInt("rowVersion", 1),
-            groupDate?.format(DateTimeFormatter.ofPattern("yyyy年M月d日")) ?: "日期未知",
+            groupDate?.format(dayFormat) ?: "日期未知",
             movie?.let { NativeGalleryPolicy.mediaPath(mode.name, id, it.getString("id")) },
             movie?.optLong("byteSize") ?: 0,
             NativeCity.label(json),
@@ -1053,6 +1070,8 @@ class NativeGalleryRepository(
     }
 
     private companion object {
+        val dayFormat = DateTimeFormatter.ofPattern("yyyy年M月d日")
+        val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
         const val CATALOG_TTL_MS = 60_000L
     }
 }

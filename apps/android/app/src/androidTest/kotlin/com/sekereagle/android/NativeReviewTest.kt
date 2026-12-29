@@ -465,6 +465,27 @@ class NativeReviewTest {
     }
 
     @Test
+    fun selectionAndViewerSwipesRespectTheCurrentContext() {
+        Server().use { server ->
+            val model = model(server)
+            compose.setContent { NativeGalleryApp(model) {} }
+            await { !model.state.value.loading && model.state.value.items.isNotEmpty() }
+            compose.onNodeWithText("选择").performClick()
+            compose.onNodeWithTag("asset:asset0").performClick()
+            assertEquals(setOf("asset0"), model.state.value.selected)
+            compose.onNodeWithContentDescription("取消选择").performClick()
+            compose.onNodeWithTag("asset:asset0").performClick()
+            compose.onNodeWithTag("viewer-photo:asset0").performTouchInput { swipeUp() }
+            compose.onNodeWithText("编辑标签").assertExists()
+            androidx.test.espresso.Espresso.pressBack()
+            compose.waitForIdle()
+            compose.onNodeWithTag("viewer-photo:asset0").performTouchInput { swipeDown() }
+            await { model.state.value.viewerId == null }
+            assertTrue(model.state.value.selected.isEmpty())
+        }
+    }
+
+    @Test
     fun viewerTapTogglesChromeAndOffersDirectActionsInBothModes() {
         Server().use { server ->
             val model = model(server)

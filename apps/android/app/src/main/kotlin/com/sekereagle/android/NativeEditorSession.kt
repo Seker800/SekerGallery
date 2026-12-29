@@ -3,6 +3,8 @@ package com.sekereagle.android
 import android.content.Context
 import com.sekereagle.android.core.NativeGalleryPolicy
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
@@ -39,11 +41,10 @@ internal class NativeEditorSession(
         return source ?: throw IOException("照片尚未就绪")
     }
 
-    private fun read(path: String): JSONObject = runBlocking {
+    private suspend fun read(path: String): JSONObject =
         retryOriginalRead(cancellation) {
             session.jsonAtEpoch(epoch, "GET", path, cancellation = cancellation)
         }
-    }
 
     @Synchronized
     fun request(action: String, input: JSONObject): Any {
@@ -52,22 +53,39 @@ internal class NativeEditorSession(
         session.checkAuthorization(epoch)
         return when (action) {
             "open" -> {
-                serverEditing = read("$base/media-capabilities").optInt("serverPhotoEditing") == 1
-                val entry = read("$base/assets/${NativeGalleryPolicy.identifier(initial.id)}/edit-recipe").optJSONObject("entry")
+                val entry = runBlocking {
+                    val capabilities = async(Dispatchers.IO) { read("$base/media-capabilities") }
+                    val recipe =
+                        read(
+                            "$base/assets/${NativeGalleryPolicy.identifier(initial.id)}/edit-recipe"
+                        )
+                    serverEditing = capabilities.await().optInt("serverPhotoEditing") == 1
+                    recipe.optJSONObject("entry")
+                }
+                var baseMetadata: JSONObject? = null
                 if (entry != null) {
                     val id =
                         entry.optString("baseAssetId").takeUnless { it.isEmpty() || it == "null" }
                             ?: initial.id
-                    val original = read("$base/assets/${NativeGalleryPolicy.identifier(id)}")
+                    val original = runBlocking {
+                        read("$base/assets/${NativeGalleryPolicy.identifier(id)}")
+                    }
                     if (original.getInt("mediaRevision") != entry.getInt("baseMediaRevision"))
                         throw IOException("原照片已变化，无法恢复编辑参数")
+                    baseMetadata = original
                     asset = repo.parse(original, mode)
                 }
                 source?.close()
                 source = null
                 source = runBlocking {
-                    retryOriginalRead(cancellation) {
-                        repo.editorPreview(context, mode, asset, cancellation)
+                    retryOriginalRead(cancellation) { attempt ->
+                        repo.editorPreview(
+                            context,
+                            mode,
+                            asset,
+                            cancellation,
+                            baseMetadata.takeIf { attempt == 0 },
+                        )
                     }
                 }
                 JSONObject()
@@ -134,7 +152,7 @@ internal class NativeEditorSession(
             }
             "saveStatus" -> {
                 val id = jobId ?: throw IOException("尚未开始保存")
-                val status = read("$path/edit-renders/$id")
+                val status = runBlocking { read("$path/edit-renders/$id") }
                 when (status.optString("status")) {
                     "COMPLETED" -> saved = status.getJSONObject("asset")
                     // Only a definitive terminal failure permits another durable render intent.

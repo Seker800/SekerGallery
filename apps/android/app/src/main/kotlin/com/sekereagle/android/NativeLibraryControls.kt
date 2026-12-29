@@ -113,14 +113,25 @@ internal fun Map<String, String>.querySuffix(): String =
     }
 
 object NativeSelection {
+    // An event from an outgoing page must still point at the same loaded item.
+    internal fun toggleLoaded(
+        items: List<NativeAsset>,
+        selected: Set<String>,
+        id: String,
+        ordinal: Int?,
+    ): Set<String>? {
+        val index = ordinal ?: items.indexOfFirst { it.id == id }
+        if (items.getOrNull(index)?.id != id) return null
+        return toggleKnown(selected, id)
+    }
+
     fun all(available: Set<String>): Set<String> = available
 
     fun toggle(selected: Set<String>, id: String, available: Set<String>): Set<String> =
-        when {
-            id !in available -> selected
-            id in selected -> selected - id
-            else -> selected + id
-        }
+        if (id in available) toggleKnown(selected, id) else selected
+
+    private fun toggleKnown(selected: Set<String>, id: String) =
+        if (id in selected) selected - id else selected + id
 }
 
 data class NativeFilterToken(val key: String, val label: String)

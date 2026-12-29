@@ -15,11 +15,13 @@ internal fun NativeGalleryRepository.editorPreview(
     mode: GalleryMode,
     asset: NativeAsset,
     cancellation: NativeTransferCancellation,
+    baseMetadata: JSONObject? = null,
 ): NativeOriginal {
     val epoch = connection.authorizationEpoch()
     val base =
         NativeGalleryPolicy.base(mode.name) + "/assets/" + NativeGalleryPolicy.identifier(asset.id)
-    val metadata = connection.jsonAtEpoch(epoch, "GET", base, cancellation = cancellation)
+    val metadata =
+        baseMetadata ?: connection.jsonAtEpoch(epoch, "GET", base, cancellation = cancellation)
     if (metadata.getInt("mediaRevision") != asset.revision) throw IOException("照片已变化，请重新打开")
     val rows = metadata.getJSONArray("renditions")
     val preview =

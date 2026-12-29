@@ -4,15 +4,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
-import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.LabelOff
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -22,22 +20,19 @@ fun NativeSelectionControls(
     state: GalleryState,
     model: NativeGalleryViewModel,
     modifier: Modifier,
-    backdrop: GraphicsLayer,
-    offset: Offset,
 ) {
     var confirm by remember { mutableStateOf(false) }
     var confirmSend by remember { mutableStateOf(false) }
     var ratingOpen by remember { mutableStateOf(false) }
-    val selectedAssets = state.items.filter { it.id in state.selected }
+    val byId = remember(state.items) { state.items.associateBy { it.id } }
+    val selectedAssets = remember(byId, state.selected) { state.selected.mapNotNull(byId::get) }
     val allFavorite = selectedAssets.isNotEmpty() && selectedAssets.all { it.favorite }
     Box(modifier) {
         GlassSurface(
             Modifier.align(Alignment.TopCenter)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .fillMaxWidth()
-                .height(48.dp),
-            backdrop,
-            offset,
+                .height(48.dp)
         ) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ model.back() }, enabled = !state.busy) {
@@ -60,7 +55,9 @@ fun NativeSelectionControls(
                             tint = if (allFavorite) Color(0xFFFF8AA5) else Color.White,
                         )
                     }
-                TextButton({ model.selectLoaded() }, enabled = !state.busy) { Text("全选已加载") }
+                TextButton({ model.selectLoaded() }, enabled = !state.busy) {
+                    Text(if (state.selected.size == state.items.size) "取消全选" else "全选已加载")
+                }
             }
         }
         Column(
@@ -80,7 +77,7 @@ fun NativeSelectionControls(
                 }
             }
             if (!state.trash) {
-                GlassSurface(Modifier.fillMaxWidth(), backdrop, offset) {
+                GlassSurface(Modifier.fillMaxWidth()) {
                     TextButton(
                         { confirmSend = true },
                         Modifier.fillMaxWidth(),
@@ -93,7 +90,7 @@ fun NativeSelectionControls(
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            GlassSurface(Modifier.fillMaxWidth(), backdrop, offset) {
+            GlassSurface(Modifier.fillMaxWidth()) {
                 if (state.busy)
                     Row(
                         Modifier.padding(20.dp),

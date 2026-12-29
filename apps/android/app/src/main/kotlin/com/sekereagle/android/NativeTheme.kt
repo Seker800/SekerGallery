@@ -19,14 +19,14 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 
-val NativeMuted = Color(0xFF98989F)
+val NativeMuted = Color(0xFFA9A9B2)
 
 @Composable
 fun NativeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme =
             darkColorScheme(
-                primary = Color(0xFF91B1FF),
+                primary = Color(0xFF67B5FF),
                 background = Color.Black,
                 surface = Color(0xFF1C1C1F),
                 onBackground = Color.White,
@@ -50,7 +50,10 @@ fun GlassSurface(
     Box(
         modifier
             .clip(shape)
-            .onGloballyPositioned { position = it.positionInRoot() }
+            .then(
+                if (layer == null) Modifier
+                else Modifier.onGloballyPositioned { position = it.positionInRoot() }
+            )
             .border(0.6.dp, Color.White.copy(alpha = 0.14f), shape)
     ) {
         if (layer != null)
@@ -68,7 +71,7 @@ fun GlassSurface(
             )
         Spacer(
             Modifier.matchParentSize()
-                .background(Color(0xFF202023).copy(alpha = if (layer == null) 0.94f else 0.64f))
+                .background(Color(0xFF202023).copy(alpha = if (layer == null) 0.87f else 0.64f))
         )
         Box(
             Modifier.background(

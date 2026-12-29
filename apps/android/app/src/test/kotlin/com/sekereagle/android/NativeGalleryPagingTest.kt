@@ -8,6 +8,46 @@ class NativeGalleryPagingTest {
         NativeAsset(id, id, date, "", 1, 1, null, null, false, 1)
 
     @Test
+    fun refreshDropsMissingRowsInsideTheVerifiedPrefixAndKeepsThePagingTail() {
+        val tail = asset("tail")
+        val previous = listOf(asset("removed"), asset("a"), asset("b"), tail)
+        val fresh = listOf(asset("new"), asset("a"), asset("b"))
+        val result = refreshLoadedWindow(previous, "deep", NativePage(fresh, "first"))
+        assertEquals(fresh + tail, result.items)
+        assertSame(tail, result.items.last())
+        assertEquals("deep", result.cursor)
+        val end = refreshLoadedWindow(previous, "deep", NativePage(fresh, null))
+        assertEquals(fresh, end.items)
+        assertNull(end.cursor)
+        val noOverlap =
+            refreshLoadedWindow(previous, "deep", NativePage(listOf(asset("new")), "first"))
+        assertEquals(listOf(asset("new")) + previous, noOverlap.items)
+        assertEquals("deep", noOverlap.cursor)
+    }
+
+    @Test
+    fun selectionUsesOneIndexedReadAndRejectsStaleCells() {
+        var reads = 0
+        val items =
+            object : AbstractList<NativeAsset>() {
+                override val size = 60_000
+
+                override fun get(index: Int): NativeAsset {
+                    reads++
+                    return asset("p$index")
+                }
+            }
+        assertEquals(
+            setOf("p59999"),
+            NativeSelection.toggleLoaded(items, emptySet(), "p59999", 59999),
+        )
+        assertEquals(1, reads)
+        assertNull(NativeSelection.toggleLoaded(items, emptySet(), "p59999", 0))
+        assertNull(NativeSelection.toggleLoaded(items, emptySet(), "p59999", 60000))
+        assertEquals(emptySet<String>(), NativeSelection.toggleLoaded(items, setOf("p1"), "p1", 1))
+    }
+
+    @Test
     fun appendKeepsLoadedInstancesAndAddsEachNewIdOnlyOnce() {
         val first = asset("a")
         val second = asset("b")
@@ -72,6 +112,10 @@ class NativeGalleryPagingTest {
         assertEquals("day-1", (entries[0] as NativeGridEntry.Header).date)
         assertSame(items[0], (entries[1] as NativeGridEntry.Asset).item)
         assertSame(items[2], (entries[4] as NativeGridEntry.Asset).item)
+        assertEquals(
+            listOf(0, 1, 2),
+            entries.filterIsInstance<NativeGridEntry.Asset>().map { it.ordinal },
+        )
     }
 
     @Test
@@ -109,6 +153,9 @@ class NativeGalleryPagingTest {
             )
 
         assertEquals(before.map { it.key }, after.take(before.size).map { it.key })
-        assertEquals(listOf("date:a", "PHOTO:a", "PHOTO:b", "date:c", "PHOTO:c"), after.map { it.key })
+        assertEquals(
+            listOf("date:a", "PHOTO:a", "PHOTO:b", "date:c", "PHOTO:c"),
+            after.map { it.key },
+        )
     }
 }

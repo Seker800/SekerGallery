@@ -30,6 +30,8 @@ import kotlinx.coroutines.delay
 internal fun NativeFastScroll(
     state: GalleryState,
     grid: LazyGridState,
+    entries: List<NativeGridEntry>,
+    leadingItems: Int,
     jump: (NativeDay, Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -45,14 +47,12 @@ internal fun NativeFastScroll(
     var fraction by remember(state.mode, state.sort) { mutableFloatStateOf(0f) }
     var target by remember { mutableStateOf<NativeDay?>(null) }
     val assetIndex by
-        remember(grid, state.mode, state.items) {
+        remember(grid, entries, leadingItems) {
             derivedStateOf {
-                val key =
-                    grid.layoutInfo.visibleItemsInfo
-                        .firstOrNull { it.key.toString().startsWith("${state.mode}:") }
-                        ?.key
-                        ?.toString()
-                state.items.indexOfFirst { "${state.mode}:${it.id}" == key }.coerceAtLeast(0)
+                grid.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { cell ->
+                    val entry = entries.getOrNull(cell.index - leadingItems)
+                    (entry as? NativeGridEntry.Asset)?.takeIf { it.key == cell.key }?.ordinal
+                } ?: 0
             }
         }
     val actual =

@@ -1,10 +1,14 @@
 package com.sekereagle.android
 
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
@@ -42,14 +46,15 @@ fun NativeViewer(
     repo: NativeGalleryRepository,
     model: NativeGalleryViewModel,
 ) {
+    val target =
+        remember(state.items, state.viewerId) {
+            state.items.indexOfFirst { it.id == state.viewerId }
+        }
     val pager =
-        rememberPagerState(
-            initialPage = state.items.indexOfFirst { it.id == state.viewerId }.coerceAtLeast(0)
-        ) {
+        rememberPagerState(initialPage = target.coerceAtLeast(0)) {
             state.items.size
         }
     LaunchedEffect(state.viewerId) {
-        val target = state.items.indexOfFirst { it.id == state.viewerId }
         if (target >= 0 && pager.currentPage != target && !pager.isScrollInProgress)
             pager.scrollToPage(target)
     }
@@ -135,10 +140,40 @@ fun NativeViewer(
         }
         return
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).testTag("native-viewer")) {
+    var drag by remember(asset.id) { mutableFloatStateOf(0f) }
+    val translation by
+        animateFloatAsState(drag, if (drag == 0f) spring() else snap(), label = "photo drag")
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("native-viewer")) {
         HorizontalPager(
             pager,
             Modifier.fillMaxSize()
+                .graphicsLayer {
+                    translationY = translation
+                    val progress = (translation / size.height).coerceIn(0f, .5f)
+                    scaleX = 1f - progress * .36f
+                    scaleY = scaleX
+                }
+                .background(Color.Black)
+                .pointerInput(asset.id, zoomed, shareBusy, state.busy) {
+                    if (zoomed || shareBusy || state.busy || asset.video) return@pointerInput
+                    val threshold = 84.dp.toPx()
+                    try {
+                        detectVerticalDragGestures(
+                            onDragCancel = { drag = 0f },
+                            onDragEnd = {
+                                val distance = drag
+                                drag = 0f
+                                if (distance >= threshold) model.back()
+                                else if (distance <= -threshold) detailsOpen = true
+                            },
+                        ) { change, delta ->
+                            change.consume()
+                            drag = (drag + delta).coerceAtLeast(-threshold * 1.2f)
+                        }
+                    } finally {
+                        drag = 0f
+                    }
+                }
                 .onGloballyPositioned { sourceOffset = it.positionInRoot() }
                 .drawWithContent {
                     backdrop.record { this@drawWithContent.drawContent() }
@@ -164,106 +199,111 @@ fun NativeViewer(
             }
         }
         if (chrome) {
-            GlassSurface(
+            Row(
                 Modifier.align(Alignment.TopCenter)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
                     .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag("viewer-top-bar"),
-                backdrop,
-                sourceOffset,
-                radius = 28,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton({ model.back() }) { Icon(Icons.Outlined.ArrowBackIosNew, "返回图库") }
-                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                GlassSurface(Modifier.size(48.dp), backdrop, sourceOffset) {
+                    RoundAction(Icons.Outlined.ArrowBackIosNew, "返回图库") { model.back() }
+                }
+                GlassSurface(Modifier.weight(1f), backdrop, sourceOffset) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                if (asset.stackId != null) stackOpen = true else detailsOpen = true
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
                         Text(
-                            asset.date + (asset.city?.let { " · $it" } ?: ""),
-                            fontSize = 18.sp,
-                            maxLines = 2,
+                            asset.date,
+                            fontSize = 15.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            maxLines = 1,
                         )
-                        Text(
-                            asset.time +
-                                (if (asset.edited) " · 已编辑" else "") +
-                                (if (asset.stackId != null)
-                                    " · 同组 ${asset.stackAssetIds.size} 张"
-                                else ""),
-                            fontSize = 13.sp,
-                            color = NativeMuted,
-                            modifier =
-                                if (asset.stackId != null)
-                                    Modifier.clickable { stackOpen = true }
-                                else Modifier,
-                        )
+                        val subtitle =
+                            listOfNotNull(
+                                asset.time.takeIf { it.isNotBlank() },
+                                asset.city,
+                                if (asset.edited) "已编辑" else null,
+                                if (asset.stackId != null) "同组 ${asset.stackAssetIds.size} 张"
+                                else null,
+                            )
+                        if (subtitle.isNotEmpty())
+                            Text(
+                                subtitle.joinToString(" · "),
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
                     }
-                    IconButton({ detailsOpen = true }) {
-                        Icon(Icons.Outlined.Info, "照片信息")
+                }
+                GlassSurface(Modifier.height(48.dp), backdrop, sourceOffset) {
+                    Row {
+                        IconButton({ detailsOpen = true }) { Icon(Icons.Outlined.Info, "照片信息") }
+                        if (!asset.video)
+                            IconButton({ rotation = (rotation + 90) % 360 }) {
+                                Icon(Icons.AutoMirrored.Outlined.RotateRight, "旋转照片")
+                            }
                     }
-                    if (!asset.video)
-                        IconButton({ rotation = (rotation + 90) % 360 }) {
-                            Icon(Icons.AutoMirrored.Outlined.RotateRight, "旋转照片")
-                        }
                 }
             }
             if (!state.trash) {
-                GlassSurface(
+                val enabled = !state.busy && !shareBusy
+                Row(
                     Modifier.align(Alignment.BottomCenter)
-                        .padding(bottom = 12.dp)
-                        .width(minOf(maxWidth * 0.86f, 360.dp))
-                        .height(54.dp)
+                        .padding(horizontal = 12.dp, vertical = 14.dp)
+                        .widthIn(max = 390.dp)
+                        .fillMaxWidth()
                         .testTag("viewer-tools"),
-                    backdrop,
-                    sourceOffset,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        ViewerTool(
-                            Icons.Outlined.DeleteOutline,
-                            "删除",
-                            !state.busy && !shareBusy,
-                            Modifier.weight(1f),
-                        ) {
-                            deleting = true
-                        }
-                        ViewerTool(
-                            if (asset.favorite) Icons.Outlined.Favorite
-                            else Icons.Outlined.FavoriteBorder,
-                            if (asset.favorite) "取消收藏" else "收藏",
-                            !state.busy && !shareBusy,
-                            Modifier.weight(1f),
-                            tint = if (asset.favorite) Color(0xFFFF8AA5) else Color.White,
-                            caption = if (asset.favorite) "已收藏" else "收藏",
-                        ) {
-                            model.toggleFavorite(asset.id)
-                        }
-                        if (!asset.video)
+                    GlassSurface(Modifier.weight(1f).height(56.dp), backdrop, sourceOffset) {
+                        Row(Modifier.fillMaxSize().padding(4.dp)) {
+                            ViewerTool(Icons.Outlined.Share, "分享", enabled, Modifier.weight(1f)) {
+                                startShare(false)
+                            }
                             ViewerTool(
-                                Icons.Outlined.Edit,
-                                "编辑",
-                                !state.busy && !shareBusy,
+                                if (asset.favorite) Icons.Outlined.Favorite
+                                else Icons.Outlined.FavoriteBorder,
+                                if (asset.favorite) "取消收藏" else "收藏",
+                                enabled,
+                                Modifier.weight(1f),
+                                tint = if (asset.favorite) Color(0xFFFF6582) else Color.White,
+                                caption = if (asset.favorite) "已收藏" else "收藏",
+                            ) {
+                                model.toggleFavorite(asset.id)
+                            }
+                            if (!asset.video)
+                                ViewerTool(
+                                    Icons.Outlined.Tune,
+                                    "编辑",
+                                    enabled,
+                                    Modifier.weight(1f),
+                                ) {
+                                    editing = true
+                                }
+                            ViewerTool(
+                                Icons.Outlined.Download,
+                                "下载",
+                                enabled,
                                 Modifier.weight(1f),
                             ) {
-                                editing = true
+                                model.downloadAssets(listOf(asset))
                             }
-                        ViewerTool(
-                            Icons.Outlined.Download,
-                            "下载",
-                            !state.busy && !shareBusy,
-                            Modifier.weight(1f),
-                        ) {
-                            model.downloadAssets(listOf(asset))
                         }
-                        ViewerTool(
-                            Icons.Outlined.Share,
-                            "分享",
-                            !state.busy && !shareBusy,
-                            Modifier.weight(1f),
-                        ) {
-                            startShare(false)
+                    }
+                    GlassSurface(Modifier.size(56.dp), backdrop, sourceOffset) {
+                        IconButton({ deleting = true }, Modifier.fillMaxSize(), enabled = enabled) {
+                            Icon(Icons.Outlined.DeleteOutline, "删除")
                         }
                     }
                 }
@@ -352,8 +392,7 @@ fun NativeViewer(
             title = { Text(if (asset.video) "兼容视频准备失败" else "分享图生成失败") },
             text = {
                 Text(
-                    (if (asset.video) "没有自动发送原视频。要改发原文件吗？"
-                    else "没有自动发送可能带位置信息的原图。要改发原图吗？") +
+                    (if (asset.video) "没有自动发送原视频。要改发原文件吗？" else "没有自动发送可能带位置信息的原图。要改发原图吗？") +
                         (if (shareFallbackReason.isEmpty()) "" else "\n\n原因：$shareFallbackReason")
                 )
             },
@@ -409,7 +448,7 @@ private fun ViewerTool(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, label, Modifier.size(22.dp))
-            Text(caption, fontSize = 10.sp, lineHeight = 12.sp)
+            Text(caption, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
         }
     }
 }
@@ -429,14 +468,17 @@ internal fun ZoomPhoto(
     var size by remember { mutableStateOf(IntSize.Zero) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var original by remember(repo, asset.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var original by
+        remember(repo, asset.id, asset.revision) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var originalError by remember { mutableStateOf<String?>(null) }
     var originalLoading by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    val demand = active && scale > 1.01f
-    val cancellation = remember(demand, repo, asset.id, retry) { NativeTransferCancellation() }
+    var requested by remember(asset.id, asset.revision, active) { mutableStateOf(false) }
+    val demand = active && (requested || scale > 1.01f)
+    val cancellation =
+        remember(demand, repo, asset.id, asset.revision, retry) { NativeTransferCancellation() }
     DisposableEffect(cancellation) { onDispose { cancellation.cancel() } }
-    LaunchedEffect(demand, repo, asset.id, retry) {
+    LaunchedEffect(cancellation) {
         originalError = null
         if (!demand) {
             original = null
@@ -536,7 +578,16 @@ internal fun ZoomPhoto(
                 imageModifier,
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
             )
-        else
+        else if (asset.preview == null) {
+            if (!demand)
+                Column(
+                    Modifier.align(Alignment.Center).padding(top = 64.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("暂无预览", color = NativeMuted)
+                    TextButton({ requested = true }) { Text("查看高清图") }
+                }
+        } else
             NativeImage(
                 repo,
                 asset.preview,
@@ -544,6 +595,7 @@ internal fun ZoomPhoto(
                 asset.name,
                 imageModifier,
                 cacheVersion = asset.cacheVersion,
+                placeholder = remember(repo, asset) { repo.warmThumbnail(asset) },
             )
         if (demand) {
             if (originalLoading)

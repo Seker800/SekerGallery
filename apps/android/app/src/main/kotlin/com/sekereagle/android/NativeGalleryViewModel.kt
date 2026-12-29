@@ -98,6 +98,29 @@ internal fun appendNewAssets(
 }
 
 /**
+ * Replace the portion covered by the fresh page, keeping the untouched paging tail. If a full page
+ * of new arrivals has no overlap, retain the old window until we see an anchor.
+ */
+internal fun refreshLoadedWindow(
+    existing: List<NativeAsset>,
+    cursor: String?,
+    page: NativePage,
+): NativePage {
+    val fresh = page.items.distinctBy { it.id }
+    if (page.cursor == null || existing.isEmpty() || fresh.isEmpty())
+        return page.copy(items = fresh)
+    val boundary = existing.indexOfFirst { it.id == fresh.last().id }
+    val freshIds = fresh.mapTo(hashSetOf()) { it.id }
+    val merged = ArrayList<NativeAsset>(fresh.size + existing.size - boundary - 1)
+    merged.addAll(fresh)
+    for (index in boundary + 1 until existing.size) {
+        val item = existing[index]
+        if (item.id !in freshIds) merged.add(item)
+    }
+    return page.copy(items = merged, cursor = if (merged.size > fresh.size) cursor else page.cursor)
+}
+
+/**
  * Owns the native flow. A cancelled/replaced scope can never publish a response into another one.
  */
 class NativeGalleryViewModel(application: Application) : AndroidViewModel(application) {
@@ -671,24 +694,24 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
                     merged = items.distinctBy { it.id }
                     nextCursor = cursor
                 } else {
-                    val existingIds = existing.map { it.id }.toSet()
-                    val freshById = page.items.associateBy { it.id }
-                    merged =
-                        if (page.items.isEmpty()) emptyList()
-                        else if (existing.isEmpty()) page.items
-                        else
-                            page.items.filterNot { it.id in existingIds } +
-                                existing.map { freshById[it.id] ?: it }
-                    nextCursor = if (existing.isEmpty()) page.cursor else snapshot.cursor
+                    val refreshed = refreshLoadedWindow(existing, snapshot.cursor, page)
+                    merged = refreshed.items
+                    nextCursor = refreshed.cursor
                 }
+                val selected = state.value.selected
                 mutable.value =
                     state.value.copy(
-                        items = merged.distinctBy { it.id },
+                        items = merged,
                         cursor = nextCursor,
                         previousCursor = previousCursor,
                         imageSearchStatus = page.imageSearchStatus,
                         loaded = true,
-                        selected = state.value.selected.intersect(merged.map { it.id }.toSet()),
+                        selected =
+                            if (selected.isEmpty()) selected
+                            else
+                                merged.mapNotNullTo(linkedSetOf()) {
+                                    it.id.takeIf(selected::contains)
+                                },
                         loading = false,
                         loadingPrevious = false,
                         prefetchPrevious = false,
@@ -985,9 +1008,9 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
             )
     }
 
-    fun openAsset(id: String) {
+    fun openAsset(id: String, ordinal: Int? = null) {
         if (state.value.selecting) {
-            toggleSelection(id)
+            toggleSelection(id, ordinal)
             return
         }
         if (state.value.viewerId == null) viewerExtras.clear()
@@ -1031,9 +1054,12 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
                 s.selecting -> s.copy(selecting = false, selected = emptySet())
                 s.viewerId != null ->
                     s.copy(
-                        viewerId = null,
-                        items = s.items.filterNot { it.id in viewerExtras },
-                    ).also { viewerExtras.clear() }
+                            viewerId = null,
+                            items =
+                                if (viewerExtras.isEmpty()) s.items
+                                else s.items.filterNot { it.id in viewerExtras },
+                        )
+                        .also { viewerExtras.clear() }
                 s.searchOpen ->
                     s.copy(searchOpen = false, searchDraft = s.query, searchFilters = s.filters)
                 s.accountOpen -> s.copy(accountOpen = false)
@@ -1200,29 +1226,37 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
         load()
     }
 
-    fun startSelection(id: String) {
-        if (state.value.busy) return
-        mutable.value = state.value.copy(selecting = true, message = null)
-        toggleSelection(id)
+    fun beginSelection() {
+        val current = state.value
+        if (!current.busy && current.items.isNotEmpty())
+            mutable.value = current.copy(selecting = true, message = null)
     }
 
-    fun toggleSelection(id: String) {
+    fun startSelection(id: String, ordinal: Int? = null) {
         val s = state.value
         if (s.busy) return
-        val selected = NativeSelection.toggle(s.selected, id, s.items.map { it.id }.toSet())
+        val selected = NativeSelection.toggleLoaded(s.items, s.selected, id, ordinal) ?: return
+        mutable.value = s.copy(selecting = true, message = null, selected = selected)
+    }
+
+    fun toggleSelection(id: String, ordinal: Int? = null) {
+        val s = state.value
+        if (s.busy) return
+        val selected = NativeSelection.toggleLoaded(s.items, s.selected, id, ordinal) ?: return
         mutable.value = s.copy(selected = selected)
     }
 
-    fun selectLoaded(ids: Set<String> = state.value.items.map { it.id }.toSet()) {
+    fun selectLoaded(ids: Set<String>? = null) {
         val s = state.value
         if (s.busy) return
-        val available = s.items.map { it.id }.toSet().intersect(ids)
+        val available =
+            s.items.mapNotNullTo(linkedSetOf()) { if (ids == null || it.id in ids) it.id else null }
         val allSelected = available.isNotEmpty() && available.all { it in s.selected }
         mutable.value =
             s.copy(
                 selected =
                     if (allSelected) s.selected - available
-                    else NativeSelection.all(s.selected + available),
+                    else NativeSelection.all(s.selected + available)
             )
     }
 

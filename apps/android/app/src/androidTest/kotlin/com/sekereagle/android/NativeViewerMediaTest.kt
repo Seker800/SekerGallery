@@ -45,6 +45,7 @@ class NativeViewerMediaTest {
         @Volatile var drops = 0
         @Volatile var revisionAfterDrop = false
         @Volatile var originalStatus = 200
+        @Volatile var draftStatus = 200
         @Volatile var previewVariant = "browse"
 
         fun metadata() =
@@ -162,7 +163,7 @@ class NativeViewerMediaTest {
                                 else "application/json"
                             val output = client.getOutputStream()
                             output.write(
-                                "HTTP/1.1 ${if (path.endsWith("/original")) originalStatus else 200} Result\r\nContent-Type: $type\r\nContent-Length: ${payload.size}\r\nETag: fixture\r\nConnection: close\r\n\r\n"
+                                "HTTP/1.1 ${if (path.endsWith("/original")) originalStatus else if (method == "PUT" && path.endsWith("/edit-recipe")) draftStatus else 200} Result\r\nContent-Type: $type\r\nContent-Length: ${payload.size}\r\nETag: fixture\r\nConnection: close\r\n\r\n"
                                     .toByteArray()
                             )
                             if (
@@ -346,6 +347,22 @@ class NativeViewerMediaTest {
     }
 
     @Test
+    fun placeholderUsesOnlyTheCurrentInMemoryThumbnailWithoutAnotherRead() {
+        Fixture().use { f ->
+            val repo = repo(f)
+            val asset = repo.parse(f.metadata(), GalleryMode.PHOTO)
+            assertNull(repo.warmThumbnail(asset))
+            val thumb = runBlocking { repo.image(asset.thumbnail!!, false, asset.cacheVersion) }
+            assertSame(thumb, repo.warmThumbnail(asset))
+            assertNull(repo.warmThumbnail(asset.copy(cacheVersion = "changed")))
+            assertNull(repo.warmThumbnail(asset.copy(cacheVersion = null)))
+            repo.clear()
+            assertNull(repo.warmThumbnail(asset))
+            assertEquals(1, f.paths.size)
+        }
+    }
+
+    @Test
     fun originalIsRequestedOnlyAfterZoomAndReleasedAtFit() {
         Fixture().use { f ->
             val repo = repo(f)
@@ -443,18 +460,26 @@ class NativeViewerMediaTest {
             f.frozenRecipe = true
             f.drops = 3
             val repo = repo(f)
-            NativeEditorSession(app, repo, GalleryMode.PHOTO, repo.parse(f.metadata().put("id", "edited"), GalleryMode.PHOTO)).use { editor ->
-                try {
-                    editor.request("open", JSONObject())
-                    fail("Interrupted preview must fail")
-                } catch (_: java.io.IOException) {}
-                f.drops = 0
-                val opened = editor.request("open", JSONObject()) as JSONObject
-                assertEquals("frozen", opened.getJSONObject("edits").getString("marker"))
-                assertEquals(2, f.paths.count { it.endsWith("/assets/edited/edit-recipe") })
-                assertFalse(f.paths.any { it.endsWith("/assets/source/edit-recipe") })
-                assertFalse(f.paths.any { it.endsWith("/original") })
-            }
+            NativeEditorSession(
+                    app,
+                    repo,
+                    GalleryMode.PHOTO,
+                    repo.parse(f.metadata().put("id", "edited"), GalleryMode.PHOTO),
+                )
+                .use { editor ->
+                    try {
+                        editor.request("open", JSONObject())
+                        fail("Interrupted preview must fail")
+                    } catch (_: java.io.IOException) {}
+                    f.drops = 0
+                    val before = f.paths.size
+                    val opened = editor.request("open", JSONObject()) as JSONObject
+                    assertEquals(2, f.paths.drop(before).count { it.endsWith("/assets/source") })
+                    assertEquals("frozen", opened.getJSONObject("edits").getString("marker"))
+                    assertEquals(2, f.paths.count { it.endsWith("/assets/edited/edit-recipe") })
+                    assertFalse(f.paths.any { it.endsWith("/assets/source/edit-recipe") })
+                    assertFalse(f.paths.any { it.endsWith("/original") })
+                }
         }
     }
 
@@ -462,6 +487,7 @@ class NativeViewerMediaTest {
     fun bundledWebEditorStartsAtWatermarkRendersAndSavesOnDevice() {
         Fixture().use { f ->
             val repo = repo(f)
+            f.draftStatus = 503
             var closed = false
             var openedSaved: String? = null
             compose.setContent {
@@ -573,15 +599,20 @@ class NativeViewerMediaTest {
                     "document.querySelector('nav').getBoundingClientRect().bottom > innerHeight - 20"
                 ),
             )
+            // A failed autosave must keep the editor open, including a failed Back retry.
+            compose.waitUntil(10000) {
+                js("document.body.innerText.includes('草稿保存失败')") == "true"
+            }
+            val previousWrites = f.writes.size
             androidx.test.espresso.Espresso.pressBack()
             compose.waitUntil(5000) {
-                js("Boolean(document.querySelector('[role=alertdialog]'))") == "true"
+                f.writes.drop(previousWrites).any {
+                    it.startsWith("PUT /api/photos/assets/source/edit-recipe ")
+                }
             }
+            compose.waitForIdle()
             assertFalse(closed)
-            androidx.test.espresso.Espresso.pressBack()
-            compose.waitUntil(5000) {
-                js("!document.querySelector('[role=alertdialog]')") == "true"
-            }
+            f.draftStatus = 200
             val previewShot =
                 InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
             val shotFile =

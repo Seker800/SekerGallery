@@ -50,42 +50,16 @@ fun NativeSearch(state: GalleryState, model: NativeGalleryViewModel) {
             .testTag("native-search")
             .padding(14.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            TextField(
-                query,
-                model::updateSearchDraft,
-                Modifier.weight(1f).focusRequester(focus).testTag("search-input"),
-                singleLine = true,
-                placeholder = { Text("搜索名称或标签", color = NativeMuted) },
-                leadingIcon = { Icon(Icons.Outlined.Search, null, tint = NativeMuted) },
-                shape = CircleShape,
-                colors =
-                    TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedContainerColor = Color(0xFF212123),
-                        unfocusedContainerColor = Color(0xFF212123),
-                    ),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit(query) }),
-            )
-            GlassSurface(Modifier.size(48.dp)) {
-                RoundAction(Icons.Outlined.Close, "关闭搜索") {
-                    keyboard?.hide()
-                    model.back()
-                }
-            }
-        }
+        Text("搜索", fontSize = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         LaunchedEffect(Unit) {
             if (state.filterPanel == null) {
                 focus.requestFocus()
                 keyboard?.show()
             }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 30.dp)) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp)
+        ) {
             Text("按条件查找", color = NativeMuted, fontSize = 13.sp)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -107,29 +81,72 @@ fun NativeSearch(state: GalleryState, model: NativeGalleryViewModel) {
                     }
             }
             NativeSearchConditions(state, model, showKeyword = false)
-            Spacer(Modifier.height(24.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("搜索历史", Modifier.weight(1f), color = NativeMuted)
-                TextButton(model::clearHistory, enabled = state.history.isNotEmpty()) { Text("清空") }
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                state.history.forEach { text ->
-                    SuggestionChip(
-                        onClick = { submit(text) },
-                        label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        shape = CircleShape,
-                    )
+            if (state.history.isNotEmpty()) {
+                Spacer(Modifier.height(24.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("搜索历史", Modifier.weight(1f), color = NativeMuted)
+                    TextButton(model::clearHistory, enabled = state.history.isNotEmpty()) {
+                        Text("清空")
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    state.history.forEach { text ->
+                        SuggestionChip(
+                            onClick = { submit(text) },
+                            label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            shape = CircleShape,
+                        )
+                    }
                 }
             }
         }
-        Button(
-            { submit(query) },
-            Modifier.fillMaxWidth().padding(top = 8.dp).testTag("search-submit"),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("查看结果")
+            TextField(
+                query,
+                model::updateSearchDraft,
+                Modifier.weight(1f).focusRequester(focus).testTag("search-input"),
+                singleLine = true,
+                placeholder = { Text("搜索名称或标签", color = NativeMuted) },
+                leadingIcon = { Icon(Icons.Outlined.Search, null, tint = NativeMuted) },
+                trailingIcon =
+                    if (query.isEmpty()) null
+                    else
+                        ({
+                            IconButton({
+                                model.updateSearchDraft("")
+                                focus.requestFocus()
+                                keyboard?.show()
+                            }) {
+                                Icon(Icons.Outlined.Cancel, "清除关键词", tint = NativeMuted)
+                            }
+                        }),
+                shape = CircleShape,
+                colors =
+                    TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        focusedContainerColor = Color(0xFF212123),
+                        unfocusedContainerColor = Color(0xFF212123),
+                    ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submit(query) }),
+            )
+            if (query.isNotBlank() || state.searchFilters.active)
+                FilledIconButton({ submit(query) }, Modifier.size(48.dp).testTag("search-submit")) {
+                    Icon(Icons.Outlined.ArrowUpward, "查看结果")
+                }
+            GlassSurface(Modifier.size(48.dp)) {
+                RoundAction(Icons.Outlined.Close, "关闭搜索") {
+                    keyboard?.hide()
+                    model.back()
+                }
+            }
         }
     }
 }

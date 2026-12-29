@@ -46,7 +46,7 @@ internal fun NativeEditor(
     val openSaved by rememberUpdatedState(onOpenSaved)
     BackHandler {
         view?.evaluateJavascript(
-            "(() => { const buttons = [...document.querySelectorAll('[data-mobile-back]:not(:disabled)')].filter(b => !b.closest('[inert]')); const button = buttons.at(-1); if (button) { button.click(); return true; } return false; })()",
+            "(() => { const buttons = [...document.querySelectorAll('[data-mobile-back]')]; const button = buttons.filter(b => !b.closest('[inert]')).at(-1); if (button && !button.disabled) button.click(); return buttons.length > 0; })()",
             { if (it == "false") close() },
         )
     }

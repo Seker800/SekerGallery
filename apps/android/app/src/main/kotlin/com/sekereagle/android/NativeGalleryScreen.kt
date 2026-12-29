@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,16 +18,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,7 +111,12 @@ fun NativeGalleryApp(model: NativeGalleryViewModel, openNative: (String) -> Unit
                 }
                 if (state.identity != null && download != null && !downloadHidden)
                     NativeDownloadDialog(download!!, model.downloads) { downloadHidden = true }
-                if (state.identity != null && download != null && downloadHidden && download!!.running)
+                if (
+                    state.identity != null &&
+                        download != null &&
+                        downloadHidden &&
+                        download!!.running
+                )
                     Surface(
                         Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
                             .padding(bottom = 88.dp)
@@ -146,7 +150,7 @@ internal sealed interface NativeGridEntry {
         override val key = "date:$anchorId"
     }
 
-    data class Asset(val item: NativeAsset, val mode: String) : NativeGridEntry {
+    data class Asset(val item: NativeAsset, val mode: String, val ordinal: Int) : NativeGridEntry {
         override val key = "$mode:${item.id}"
     }
 }
@@ -158,9 +162,9 @@ internal fun buildNativeGridEntries(
     mode: String,
 ): List<NativeGridEntry> =
     buildList(items.size + dayStarts.size) {
-        for (asset in items) {
+        for ((ordinal, asset) in items.withIndex()) {
             if (asset.id in dayStarts) add(NativeGridEntry.Header(asset.groupDate, asset.id))
-            add(NativeGridEntry.Asset(asset, mode))
+            add(NativeGridEntry.Asset(asset, mode, ordinal))
         }
     }
 
@@ -212,7 +216,8 @@ internal fun NativeLibraryPage(
         if (firstKey.startsWith("date:") && firstKey.removePrefix("date:") !in layout.dayStarts) {
             val anchor = visible.firstOrNull { it.key.toString().startsWith("${state.mode}:") }
             if (anchor != null) {
-                val index = anchor.key.toString().removePrefix("${state.mode}:").let(layout::indexOf)
+                val index =
+                    anchor.key.toString().removePrefix("${state.mode}:").let(layout::indexOf)
                 if (index != null)
                     SideEffect {
                         grid.requestScrollToItem(index, -anchor.offset.y)
@@ -292,9 +297,13 @@ internal fun NativeLibraryPage(
                 GridCells.Fixed(state.columns),
                 state = grid,
                 modifier = Modifier.fillMaxSize().testTag("native-grid"),
-                contentPadding = PaddingValues(top = topInset, bottom = 104.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding =
+                    PaddingValues(
+                        top = topInset,
+                        bottom = if (state.selecting && !state.trash) 148.dp else 104.dp,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 if (state.trash)
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -302,7 +311,7 @@ internal fun NativeLibraryPage(
                             Modifier.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("最近删除", Modifier.weight(1f))
+                            Spacer(Modifier.weight(1f))
                             TextButton(
                                 { confirmEmptyTrash = true },
                                 enabled = !state.busy && state.items.isNotEmpty(),
@@ -338,6 +347,7 @@ internal fun NativeLibraryPage(
                 items(
                     count = gridEntries.size,
                     key = { gridEntries[it].key },
+                    contentType = { gridEntries[it] is NativeGridEntry.Header },
                     span = { index ->
                         when (gridEntries[index]) {
                             is NativeGridEntry.Header -> GridItemSpan(maxLineSpan)
@@ -369,13 +379,13 @@ internal fun NativeLibraryPage(
                                 trash = state.trash,
                                 active = active,
                                 reloadEpoch = state.reloadEpoch,
-                                onOpen = { model.openAsset(entry.item.id) },
+                                onOpen = { model.openAsset(entry.item.id, entry.ordinal) },
                                 onLongPress = {
                                     haptics.performHapticFeedback(
                                         androidx.compose.ui.hapticfeedback.HapticFeedbackType
                                             .LongPress
                                     )
-                                    model.startSelection(entry.item.id)
+                                    model.startSelection(entry.item.id, entry.ordinal)
                                 },
                             )
                     }
@@ -399,7 +409,11 @@ internal fun NativeLibraryPage(
                     }
                 if (state.query.isNotBlank() && state.imageSearchStatus == "UNAVAILABLE")
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text("向量搜索暂不可用，当前仅匹配名称和人工标签", color = NativeMuted, modifier = Modifier.padding(16.dp))
+                        Text(
+                            "向量搜索暂不可用，当前仅匹配名称和人工标签",
+                            color = NativeMuted,
+                            modifier = Modifier.padding(16.dp),
+                        )
                     }
                 if (state.error != null)
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -450,10 +464,18 @@ internal fun NativeLibraryPage(
             isRefreshing = state.refreshing,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
         )
-        if (state.timeline != null && !state.searchOpen && !state.selecting)
+        if (
+            active &&
+                state.timeline != null &&
+                !state.searchOpen &&
+                !state.selecting &&
+                state.viewerId == null
+        )
             NativeFastScroll(
                 state,
                 grid,
+                gridEntries,
+                layout.leadingItems,
                 model::jumpToDay,
                 Modifier.align(Alignment.CenterEnd)
                     .fillMaxHeight()
@@ -490,10 +512,11 @@ private fun NativeGridDateHeader(
             .then(if (selecting) Modifier.clickable(onClick = onSelectGroup) else Modifier)
             .padding(
                 start = 16.dp,
-                top = if (compact) 6.dp else 18.dp,
-                bottom = if (compact) 6.dp else 14.dp,
+                top = if (compact) 6.dp else 12.dp,
+                bottom = if (compact) 6.dp else 9.dp,
             ),
-        fontSize = if (compact) 14.sp else 17.sp,
+        fontSize = if (compact) 15.sp else 19.sp,
+        fontWeight = FontWeight.SemiBold,
     )
 }
 
@@ -528,16 +551,16 @@ private fun NativeGridAssetCell(
             reloadKey = reloadEpoch,
         )
         if (selecting) {
+            if (selected)
+                Spacer(Modifier.matchParentSize().background(Color.Black.copy(alpha = .28f)))
             Icon(
                 if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                 if (selected) "已选择" else "未选择",
-                Modifier.align(Alignment.TopEnd)
+                Modifier.align(Alignment.BottomEnd)
                     .padding(7.dp)
                     .size(24.dp)
                     .background(Color.Black.copy(alpha = 0.4f), CircleShape),
-                tint =
-                    if (selected) MaterialTheme.colorScheme.primary
-                    else Color.White,
+                tint = if (selected) MaterialTheme.colorScheme.primary else Color.White,
             )
         }
         if (asset.video)
@@ -611,60 +634,79 @@ internal fun NativeLibrary(
     chooseUpload: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val backdrop = rememberGraphicsLayer()
-    var sourceOffset by remember { mutableStateOf(Offset.Zero) }
     var menu by rememberSaveable(state.mode) { mutableStateOf<NativeLibraryMenu?>(null) }
     Box(Modifier.fillMaxSize().testTag("native-library")) {
-        Box(
-            Modifier.fillMaxSize()
-                .onGloballyPositioned { sourceOffset = it.positionInRoot() }
-                .drawWithContent {
-                    backdrop.record { this@drawWithContent.drawContent() }
-                    drawLayer(backdrop)
-                }
-        ) {
-            content()
-        }
-        if (!state.selecting)
+        // Keep the scrolling grid in a single draw pass. Navigation uses tinted surfaces.
+        content()
+        if (!state.selecting) {
+            val favorites =
+                state.query.isBlank() &&
+                    state.favoriteTagId != null &&
+                    state.filters.tags == setOf(state.favoriteTagId) &&
+                    !state.filters.copy(tags = emptySet()).active
             Row(
-                Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 14.dp),
+                Modifier.fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = .85f), Color.Transparent)
+                        )
+                    )
+                    .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!state.trash) {
-                    val favoriteActive =
-                        state.query.isBlank() &&
-                            state.favoriteTagId != null &&
-                            state.filters.tags == setOf(state.favoriteTagId) &&
-                            !state.filters.copy(tags = emptySet()).active
-                    GlassSurface(Modifier.size(46.dp), backdrop, sourceOffset) {
-                        IconButton({ model.openFavorites() }, Modifier.fillMaxSize()) {
-                            Icon(
-                                if (favoriteActive) Icons.Outlined.Favorite
-                                else Icons.Outlined.FavoriteBorder,
-                                "收藏视图",
-                                Modifier.size(23.dp),
-                                tint =
-                                    if (favoriteActive) Color(0xFFFF8AA5) else Color.White,
-                            )
+                Text(
+                    when {
+                        state.trash -> "最近删除"
+                        favorites -> "收藏"
+                        state.query.isNotEmpty() || state.filters.active -> "搜索结果"
+                        else -> state.mode.title
+                    },
+                    Modifier.weight(1f),
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (state.items.isNotEmpty()) {
+                    GlassSurface(Modifier.heightIn(min = 48.dp)) {
+                        TextButton(
+                            model::beginSelection,
+                            enabled = !state.busy,
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                        ) {
+                            Text("选择", color = Color.White, fontSize = 15.sp)
                         }
                     }
                 }
-                GlassSurface(Modifier.size(46.dp), backdrop, sourceOffset) {
-                    RoundAction(Icons.Outlined.Tune, "视图选项") { menu = NativeLibraryMenu.VIEW }
-                }
-                GlassSurface(Modifier.size(46.dp), backdrop, sourceOffset) {
-                    RoundAction(Icons.Outlined.MoreVert, "更多操作") {
-                        menu = NativeLibraryMenu.ACTIONS
+                GlassSurface(Modifier.height(48.dp)) {
+                    Row {
+                        if (!state.trash)
+                            IconButton(model::openFavorites) {
+                                Icon(
+                                    if (favorites) Icons.Outlined.Favorite
+                                    else Icons.Outlined.FavoriteBorder,
+                                    "收藏视图",
+                                    tint = if (favorites) Color(0xFFFF6582) else Color.White,
+                                )
+                            }
+                        IconButton({ menu = NativeLibraryMenu.VIEW }) {
+                            Icon(Icons.Outlined.Tune, "视图选项")
+                        }
+                        IconButton({ menu = NativeLibraryMenu.ACTIONS }) {
+                            Icon(Icons.Outlined.MoreHoriz, "更多操作")
+                        }
                     }
                 }
             }
+        }
         if (!state.selecting)
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlassSurface(Modifier.width(184.dp).height(54.dp), backdrop, sourceOffset) {
+                GlassSurface(Modifier.width(196.dp).height(60.dp)) {
                     Row(Modifier.fillMaxSize().padding(3.dp)) {
                         GalleryMode.entries.forEach { mode ->
                             Column(
@@ -675,7 +717,9 @@ internal fun NativeLibrary(
                                         if (mode == state.mode) Color.White.copy(alpha = 0.18f)
                                         else Color.Transparent
                                     )
-                                    .clickable { model.switchMode(mode) }
+                                    .selectable(selected = mode == state.mode, role = Role.Tab) {
+                                        model.switchMode(mode)
+                                    }
                                     .testTag("mode:${mode.name}"),
                                 verticalArrangement = Arrangement.Center,
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -685,23 +729,27 @@ internal fun NativeLibrary(
                                     else Icons.Outlined.GridView,
                                     null,
                                     Modifier.size(21.dp),
-                                    tint = if (mode == state.mode) Color.White else NativeMuted,
+                                    tint =
+                                        if (mode == state.mode) MaterialTheme.colorScheme.primary
+                                        else Color.White,
                                 )
                                 Text(
                                     mode.title,
-                                    fontSize = 11.sp,
-                                    color = if (mode == state.mode) Color.White else NativeMuted,
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                    color =
+                                        if (mode == state.mode) MaterialTheme.colorScheme.primary
+                                        else Color.White,
                                 )
                             }
                         }
                     }
                 }
-                GlassSurface(Modifier.size(48.dp), backdrop, sourceOffset) {
+                GlassSurface(Modifier.size(56.dp)) {
                     RoundAction(Icons.Outlined.Search, "搜索", model::openSearch)
                 }
             }
-        if (state.selecting)
-            NativeSelectionControls(state, model, Modifier.fillMaxSize(), backdrop, sourceOffset)
+        if (state.selecting) NativeSelectionControls(state, model, Modifier.fillMaxSize())
         if (!state.selecting && state.message != null)
             Surface(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 82.dp).clickable {

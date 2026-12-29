@@ -53,6 +53,8 @@ class NativeFastScrollTest {
                     NativeFastScroll(
                         state,
                         grid,
+                        buildNativeGridEntries(assets, emptySet(), "PHOTO"),
+                        0,
                         { day, position ->
                             selected.set(day)
                             ordinal.set(position)

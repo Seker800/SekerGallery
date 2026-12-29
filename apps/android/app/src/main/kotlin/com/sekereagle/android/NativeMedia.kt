@@ -24,13 +24,17 @@ fun NativeImage(
     cacheVersion: String? = null,
     active: Boolean = true,
     reloadKey: Int = 0,
+    placeholder: android.graphics.Bitmap? = null,
 ) {
     val version = cacheVersion ?: repo.imageVersion(path)
     var retry by remember(path, version) { mutableIntStateOf(0) }
     var image by
         remember(repo, path, full, version) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var error by remember(repo, path, version) { mutableStateOf(false) }
-    val cancellation = remember(repo, path, version, active) { NativeTransferCancellation() }
+    val cancellation =
+        remember(repo, path, version, active, full, retry, reloadKey) {
+            NativeTransferCancellation()
+        }
     DisposableEffect(cancellation) { onDispose { cancellation.cancel() } }
     LaunchedEffect(repo, path, full, version, retry, active, reloadKey) {
         if (!active) {
@@ -50,7 +54,7 @@ fun NativeImage(
             }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
-        val current = image
+        val current = image ?: placeholder.takeUnless { error }
         if (current != null)
             Image(current.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = scale)
         else if (full && error) TextButton({ retry++ }) { Text("加载失败 · 点击重试") }
