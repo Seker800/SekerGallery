@@ -99,8 +99,13 @@ public final class BackupPolicy {
   }
 
   public static String hex(byte[] bytes) {
-    StringBuilder out = new StringBuilder(bytes.length * 2);
-    for (byte value : bytes) out.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
-    return out.toString();
+    final String digits = "0123456789abcdef";
+    char[] out = new char[bytes.length * 2];
+    int index = 0;
+    for (byte value : bytes) {
+      out[index++] = digits.charAt((value & 255) >>> 4);
+      out[index++] = digits.charAt(value & 15);
+    }
+    return new String(out);
   }
 }

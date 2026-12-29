@@ -424,6 +424,8 @@ class NativeGalleryTest {
             assertEquals(next, page.stacks.single { it.id == groupId }.bestAssetId)
             back()
             back()
+            compose.onNodeWithTag("grid-cover:$next", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("stack-cover:$next", useUnmergedTree = true).assertDoesNotExist()
             assertFalse(model.state.value.selecting)
             assertTrue(model.state.value.selected.isEmpty())
         } finally {
@@ -977,6 +979,15 @@ class NativeGalleryTest {
         assertEquals("2026年10月22日", added.groupDate)
         assertEquals(captured.date, added.date)
         assertEquals(captured.time, added.time)
+        assertEquals("12:00", captured.time)
+        asset.remove("photoMetadata")
+        asset.put("chronologicalAt", "2024-02-29T23:30:00-05:00")
+        val offset = repo.parse(asset, GalleryMode.PHOTO, GallerySort.CAPTURED_AT)
+        val local = java.time.Instant.parse("2024-03-01T04:30:00Z").atZone(java.time.ZoneId.systemDefault())
+        assertEquals(local.format(java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日")), offset.date)
+        assertEquals(offset.date, offset.groupDate)
+        asset.put("chronologicalAt", "invalid")
+        assertEquals("日期未知", repo.parse(asset, GalleryMode.PHOTO).date)
     }
 
     @Test

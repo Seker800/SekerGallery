@@ -354,6 +354,10 @@ class NativeViewerMediaTest {
             assertNull(repo.warmThumbnail(asset))
             val thumb = runBlocking { repo.image(asset.thumbnail!!, false, asset.cacheVersion) }
             assertSame(thumb, repo.warmThumbnail(asset))
+            assertSame(thumb, repo.warmImage(asset.thumbnail, false, asset.cacheVersion))
+            assertNull(repo.warmImage(asset.thumbnail, true, asset.cacheVersion))
+            assertNull(repo.warmImage(asset.thumbnail, false, null))
+            assertNull(repo.warmImage(null, false, asset.cacheVersion))
             assertNull(repo.warmThumbnail(asset.copy(cacheVersion = "changed")))
             assertNull(repo.warmThumbnail(asset.copy(cacheVersion = null)))
             repo.clear()

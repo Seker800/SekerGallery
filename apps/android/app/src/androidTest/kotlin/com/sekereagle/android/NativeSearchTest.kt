@@ -1,8 +1,11 @@
 package com.sekereagle.android
 
 import android.app.Application
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -14,7 +17,17 @@ import org.junit.Test
 
 /** Deterministic, loopback-only search contract and large-library UI regressions. */
 class NativeSearchTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @org.junit.Before
+    fun useGalleryWindowInsets() {
+        // Match NativeActivity and its manifest. Otherwise the host may pan the
+        // entire window while imePadding already moves the input above the IME.
+        compose.activityRule.scenario.onActivity {
+            it.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            it.enableEdgeToEdge()
+        }
+    }
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app
         get() = instrumentation.targetContext.applicationContext as Application

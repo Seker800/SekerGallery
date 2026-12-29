@@ -609,10 +609,17 @@ private fun NativeGridAssetCell(
                     asset.stackHasEditedMember -> "原片"
                     else -> null
                 }
-            version?.let {
+            val isCover = asset.stackId != null && asset.stackBestAssetId == asset.id
+            val badge = when {
+                !isCover -> version
+                version == null -> "主图"
+                else -> "主图 · $version"
+            }
+            badge?.let {
                 Text(
                     it,
                     Modifier.align(Alignment.BottomEnd)
+                        .then(if (isCover) Modifier.testTag("grid-cover:${asset.id}") else Modifier)
                         .padding(6.dp)
                         .background(
                             Color.Black.copy(alpha = 0.55f),

@@ -58,6 +58,7 @@ internal fun NativeFastScroll(
     val actual =
         ((state.windowOffset + assetIndex).toFloat() / (timeline.total - 1)).coerceIn(0f, 1f)
     val currentDay = timeline.dayAt(state.windowOffset + assetIndex) ?: timeline.days.first()
+    val currentLabel = remember(currentDay) { currentDay.label }
     LaunchedEffect(grid.isScrollInProgress, dragging) {
         if (grid.isScrollInProgress || dragging) visible = true
         else {
@@ -102,7 +103,7 @@ internal fun NativeFastScroll(
                     .testTag("timeline-thumb")
                     .semantics {
                         contentDescription = "按日期浏览照片"
-                        stateDescription = currentDay.label
+                        stateDescription = currentLabel
                         progressBarRangeInfo = ProgressBarRangeInfo(actual, 0f..1f)
                         setProgress { requested ->
                             if (!requested.isFinite()) false
@@ -154,7 +155,7 @@ internal fun NativeFastScroll(
             }
             if (dragging)
                 Text(
-                    (target ?: currentDay).label,
+                    remember(target, currentDay) { target?.label ?: currentLabel },
                     Modifier.align(Alignment.TopEnd)
                         .offset { IntOffset(0, (fraction * travel).roundToInt()) }
                         .padding(end = 28.dp)

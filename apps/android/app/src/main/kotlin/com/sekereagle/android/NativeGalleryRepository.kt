@@ -1,10 +1,10 @@
 package com.sekereagle.android
 
-import com.sekereagle.android.core.NativeCacheStatistics
-
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import com.sekereagle.android.core.BackupPolicy
+import com.sekereagle.android.core.NativeCacheStatistics
 import com.sekereagle.android.core.NativeGalleryPolicy
 import java.io.IOException
 import java.time.Instant
@@ -92,9 +92,11 @@ data class NativeStack(
     val cover: NativeAsset? = null,
 )
 
+private val dayFormat = DateTimeFormatter.ofPattern("yyyy年M月d日")
+
 data class NativeDay(val date: String, val before: String, val count: Long, val offset: Long) {
     val label: String
-        get() = java.time.LocalDate.parse(date).format(DateTimeFormatter.ofPattern("yyyy年M月d日"))
+        get() = java.time.LocalDate.parse(date).format(dayFormat)
 }
 
 data class NativeTimeline(val days: List<NativeDay>, val total: Long) {
@@ -149,13 +151,7 @@ class NativeGalleryRepository(
     /** Tablets use the 512 thumbnail tier; phones keep the smaller tier and decode budget. */
     private val largeThumbnails: Boolean = false,
 ) {
-    internal val editorHost
-        get() =
-            "e" +
-                java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(scope.toByteArray())
-                    .joinToString("") { "%02x".format(it) } +
-                ".editor.sekereagle.invalid"
+    internal val editorHost by lazy { "e${BackupPolicy.digest(scope)}.editor.sekereagle.invalid" }
 
     internal val connection
         get() = session
@@ -827,10 +823,14 @@ class NativeGalleryRepository(
 
     /** Never start a second download just to provide a transition image. */
     internal fun warmThumbnail(asset: NativeAsset): Bitmap? {
-        val path = asset.thumbnail ?: return null
-        val version = asset.cacheVersion ?: return null
+        return warmImage(asset.thumbnail, false, asset.cacheVersion)
+    }
+
+    /** For the first frame only. Never read disk, fetch credentials or start a request here. */
+    internal fun warmImage(path: String?, full: Boolean, version: String?): Bitmap? {
+        if (path == null || version == null) return null
         val epoch = runCatching { session.authorizationEpoch() }.getOrNull() ?: return null
-        val key = imageKey(path, false, version, disk?.generation ?: 0)
+        val key = imageKey(path, full, version, disk?.generation ?: 0)
         val bitmap = cache.get(key) ?: return null
         return runCatching {
                 session.checkAuthorization(epoch)
@@ -972,7 +972,7 @@ class NativeGalleryRepository(
                 }
         val stamp =
             if (!json.optBoolean("isPrivate") && json.isNull("deletedAt"))
-                com.sekereagle.android.core.BackupPolicy.digest(
+                BackupPolicy.digest(
                     "${json.optInt("mediaRevision")}:${json.optString("updatedAt")}:" +
                         images
                             .sortedBy { it.getString("id") }
@@ -1021,16 +1021,23 @@ class NativeGalleryRepository(
             }
                 ?: json.optString("chronologicalAt").takeUnless { it.isEmpty() || it == "null" }
                 ?: json.optString("libraryAddedAt")
-        fun localDate(value: String) =
-            runCatching { Instant.parse(value).atZone(ZoneId.systemDefault()).toLocalDateTime() }
-                .getOrElse { runCatching { LocalDateTime.parse(value) }.getOrNull() }
+        fun localDate(value: String): LocalDateTime? {
+            if (value.isBlank() || value == "null") return null
+            // Camera-local timestamps have no offset. Avoid a failed Instant parse for each one.
+            val timeStart = value.indexOf('T', ignoreCase = true)
+            val zoned = value.endsWith('Z', ignoreCase = true) ||
+                (timeStart >= 0 && value.indexOfAny(charArrayOf('+', '-'), timeStart) >= 0)
+            return runCatching {
+                if (zoned) Instant.parse(value).atZone(ZoneId.systemDefault()).toLocalDateTime()
+                else LocalDateTime.parse(value)
+            }.getOrNull()
+        }
         val date = localDate(rawDate)
-        val groupDate =
-            localDate(
-                json.optString(
-                    if (sort == GallerySort.ADDED_AT) "libraryAddedAt" else "chronologicalAt"
-                )
-            ) ?: date
+        val day = date?.format(dayFormat) ?: "日期未知"
+        val groupValue = json.optString(
+            if (sort == GallerySort.ADDED_AT) "libraryAddedAt" else "chronologicalAt"
+        )
+        val groupDay = if (groupValue == rawDate) day else localDate(groupValue)?.format(dayFormat) ?: day
         val tags =
             json.optJSONArray("manualTags")?.let { rows ->
                 (0 until rows.length()).mapNotNull { index ->
@@ -1044,7 +1051,7 @@ class NativeGalleryRepository(
         return NativeAsset(
             id,
             json.optString("displayName", json.optString("originalName")),
-            date?.format(dayFormat) ?: "日期未知",
+            day,
             date?.format(timeFormat) ?: "",
             json.optInt("width", 1),
             json.optInt("height", 1),
@@ -1055,7 +1062,7 @@ class NativeGalleryRepository(
             json.optString("mimeType").startsWith("video/"),
             json.optInt("mediaRevision"),
             json.optInt("rowVersion", 1),
-            groupDate?.format(dayFormat) ?: "日期未知",
+            groupDay,
             movie?.let { NativeGalleryPolicy.mediaPath(mode.name, id, it.getString("id")) },
             movie?.optLong("byteSize") ?: 0,
             NativeCity.label(json),
@@ -1070,7 +1077,6 @@ class NativeGalleryRepository(
     }
 
     private companion object {
-        val dayFormat = DateTimeFormatter.ofPattern("yyyy年M月d日")
         val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
         const val CATALOG_TTL_MS = 60_000L
     }

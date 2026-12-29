@@ -54,7 +54,14 @@ fun NativeImage(
             }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
-        val current = image ?: placeholder.takeUnless { error }
+        // Show a version-matched memory hit in this frame. The normal loader still
+        // owns cancellation, authorization, usage statistics and disk recency.
+        val current = image ?: if (error) null else {
+            val warm = if (active) remember(repo, path, full, version, reloadKey) {
+                repo.warmImage(path, full, version)
+            } else null
+            warm ?: placeholder
+        }
         if (current != null)
             Image(current.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = scale)
         else if (full && error) TextButton({ retry++ }) { Text("加载失败 · 点击重试") }
