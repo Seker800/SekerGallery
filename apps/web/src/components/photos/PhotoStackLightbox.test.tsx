@@ -180,3 +180,33 @@ it('closes the group menu before the viewer on Escape', () => {
   expect(trigger.parentElement).not.toHaveAttribute('open');
   expect(trigger).toHaveFocus();
 });
+
+it('opens the clicked member with direct cover controls and no detail reads for loaded rows', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  changeGroup.mockRejectedValueOnce(new Error('cover unavailable'));
+  render(
+    <QueryClientProvider client={client}>
+      <PhotoStackLightbox
+        stack={stack}
+        initialAssetId="b"
+        members={
+          new Map([
+            ['a', cover],
+            ['b', second],
+          ])
+        }
+        onClose={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole('dialog', { name: 'Second' })).toBeVisible();
+  const choose = screen.getByRole('button', { name: '设为主图' });
+  expect(choose.closest('details')).toBeNull();
+  fireEvent.click(choose);
+  expect(await screen.findByText('cover unavailable')).toBeVisible();
+  expect(choose).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '查看第 1 张照片' }));
+  expect(screen.getByRole('button', { name: '当前主图' })).toBeDisabled();
+  expect(fetchAsset).not.toHaveBeenCalled();
+  expect(changeGroup).toHaveBeenCalledWith('stack', { bestAssetId: 'b' });
+});

@@ -21,7 +21,7 @@ export function useLibraryGridAssets(
     assetStore.getSnapshot,
   );
   const visibilityRevision = workspaceCache.operations.visibilityRevision;
-  const loadedAssets = useMemo(() => {
+  const { loadedAssets, loadedAssetsById } = useMemo(() => {
     const uniqueAssets = new Map<string, EagleAssetListItem>();
     for (const page of pages ?? []) {
       for (const id of page.assetIds) {
@@ -31,7 +31,13 @@ export function useLibraryGridAssets(
         if (asset) uniqueAssets.set(id, asset);
       }
     }
-    return [...uniqueAssets.values()];
+    return { loadedAssets: [...uniqueAssets.values()], loadedAssetsById: uniqueAssets };
   }, [assetStore, assetStoreRevision, pages, workspaceCache, visibilityRevision, libraryView]);
-  return { loadedAssets, operationRevision, visibilityRevision, assetStoreRevision };
+  return {
+    loadedAssets,
+    loadedAssetsById,
+    operationRevision,
+    visibilityRevision,
+    assetStoreRevision,
+  };
 }

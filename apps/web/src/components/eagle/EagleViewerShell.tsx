@@ -205,7 +205,7 @@ export function EagleViewerShell({
           )}
         </div>
         <footer className={styles.footer}>
-          {!mobile && collection}
+          {collection}
           {mobile
             ? mobile.actions
             : actions && (

@@ -1,5 +1,5 @@
 import { createEagleQueryKeys } from '../eagle/eagle-query-keys';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { IconChevronLeft, IconChevronRight, IconPhoto, IconStarFilled } from '@tabler/icons-react';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
@@ -11,10 +11,14 @@ export const stackAssetKey = (ownerId: string, assetId: string) =>
   createEagleQueryKeys(ownerId, 'PHOTO').photoStackAsset(assetId);
 export function PhotoStackFilmstrip({
   stack,
+  members,
+  coverAction,
   selectedId,
   onSelect,
 }: {
   stack: EaglePhotoStack;
+  members?: ReadonlyMap<string, EagleAssetListItem>;
+  coverAction: ReactNode;
   selectedId: string;
   onSelect: (id: string) => void;
 }) {
@@ -71,7 +75,7 @@ export function PhotoStackFilmstrip({
             index={index}
             selected={id === selectedId}
             best={id === stack.bestAssetId}
-            cover={stack.cover}
+            loaded={members?.get(id) ?? (id === stack.cover.id ? stack.cover : undefined)}
             viewport={viewport}
             onSelect={onSelect}
           />
@@ -85,6 +89,7 @@ export function PhotoStackFilmstrip({
       >
         <IconChevronRight size={18} />
       </button>
+      {coverAction}
     </div>
   );
 }
@@ -93,7 +98,7 @@ function StackThumbnail({
   index,
   selected,
   best,
-  cover,
+  loaded,
   viewport,
   onSelect,
 }: {
@@ -101,7 +106,7 @@ function StackThumbnail({
   index: number;
   selected: boolean;
   best: boolean;
-  cover: EagleAssetListItem;
+  loaded?: EagleAssetListItem;
   viewport: RefObject<HTMLOListElement | null>;
   onSelect: (id: string) => void;
 }) {
@@ -109,7 +114,7 @@ function StackThumbnail({
   const button = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
   useEffect(() => {
-    if (!button.current || visible || typeof IntersectionObserver === 'undefined') return;
+    if (loaded || !button.current || visible || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
@@ -121,13 +126,13 @@ function StackThumbnail({
     );
     observer.observe(button.current);
     return () => observer.disconnect();
-  }, [visible, viewport]);
+  }, [loaded, visible, viewport]);
   const query = useQuery({
     queryKey: stackAssetKey(ownerId, id),
     queryFn: () => api.getEagleAsset(id),
-    enabled: id !== cover.id && (visible || selected),
+    enabled: !loaded && (visible || selected),
   });
-  const asset = id === cover.id ? cover : query.data;
+  const asset = loaded ?? query.data;
   const thumbnail = asset?.renditions
     .filter(
       (row) =>

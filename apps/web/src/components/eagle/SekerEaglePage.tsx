@@ -3490,6 +3490,7 @@ export function SekerEaglePage({
           key={previewStack.id}
           stack={previewStack}
           initialAssetId={previewAssetId ?? undefined}
+          members={grid.loadedAssetsById}
           onEdit={libraryView === 'TRASH' ? undefined : openPhotoEditor}
           onLocate={libraryView === 'TRASH' ? undefined : assetLocator.locate}
           onSelectStack={

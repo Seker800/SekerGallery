@@ -1,3 +1,5 @@
+import { getEagleWorkspaceCache } from '../eagle/eagle-workspace-cache';
+import styles from './PhotoStackFilmstrip.module.css';
 import { observeAcceptedOperation } from '../../lib/accepted-operation';
 import { createEagleQueryKeys } from '../eagle/eagle-query-keys';
 import {
@@ -11,7 +13,7 @@ import {
 import { PhotoStackFilmstrip, stackAssetKey } from './PhotoStackFilmstrip';
 import { needsEagleImagePyramid } from '../eagle/eagle-media-sources';
 import { useCompactLayout } from '../../hooks/useCompactLayout';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
 import type { EaglePhotoStack, EagleAssetListItem } from '../../lib/eagle-api';
@@ -22,6 +24,7 @@ import { t } from '../../i18n';
 export function PhotoStackLightbox({
   stack,
   initialAssetId,
+  members,
   onClose,
   onLocate,
   onEdit,
@@ -31,6 +34,7 @@ export function PhotoStackLightbox({
 }: {
   stack: EaglePhotoStack;
   initialAssetId?: string;
+  members?: ReadonlyMap<string, EagleAssetListItem>;
   onClose: () => void;
   onLocate?: (assetId: string) => Promise<void>;
   onEdit?: (asset: EagleAssetListItem) => void;
@@ -43,15 +47,33 @@ export function PhotoStackLightbox({
   const client = useQueryClient();
   const [assetId, setAssetId] = useState(initialAssetId ?? stack.bestAssetId);
   const [pending, setPending] = useState(false);
+  const [coverOperation, setCoverOperation] = useState<string>();
+  const operations = getEagleWorkspaceCache(client, ownerId, 'PHOTO').operations;
+  const coverStatus = useSyncExternalStore(operations.subscribe, () => {
+    const row = coverOperation ? operations.get(coverOperation) : undefined;
+    if (row?.pending) return 'pending';
+    if (
+      row?.message ||
+      row?.summary?.failed ||
+      row?.summary?.cancelled ||
+      row?.summary?.state === 'STOPPED'
+    )
+      return 'failed';
+    return 'idle';
+  });
+  const saving = pending || coverStatus === 'pending';
   const [error, setError] = useState<string | null>(null);
   const index = Math.max(0, stack.assetIds.indexOf(assetId));
   const currentId = stack.assetIds[index] ?? stack.cover.id;
+  const loaded =
+    members?.get(currentId) ?? (currentId === stack.cover.id ? stack.cover : undefined);
   const asset = useQuery({
     queryKey: stackAssetKey(ownerId, currentId),
     queryFn: () => api.getEagleAsset(currentId),
-    enabled: currentId !== stack.cover.id,
+    enabled: !loaded,
   });
-  const displayed = currentId === stack.cover.id ? stack.cover : asset.data;
+  const displayed = loaded ?? asset.data;
+  const isCover = currentId === stack.bestAssetId;
   const pyramid = useQuery({
     queryKey: createEagleQueryKeys(ownerId, 'PHOTO').pyramid(currentId),
     queryFn: ({ signal }) => api.getEaglePyramidDescriptor(currentId, signal),
@@ -68,10 +90,14 @@ export function PhotoStackLightbox({
   };
   async function changeCover() {
     setPending(true);
+    setCoverOperation(undefined);
     setError(null);
     try {
       const result = await updatePhotoGroup(stack.id, { bestAssetId: currentId });
-      if (observeAcceptedOperation(client, ownerId, 'PHOTO', result)) return;
+      if (observeAcceptedOperation(client, ownerId, 'PHOTO', result)) {
+        setCoverOperation(result.id);
+        return;
+      }
       await client.invalidateQueries({ queryKey: createEagleQueryKeys(ownerId, 'PHOTO').root });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('操作失败'));
@@ -83,10 +109,34 @@ export function PhotoStackLightbox({
     <EagleAssetLightbox
       asset={displayed ?? stack.cover}
       loading={!displayed}
-      loadError={asset.error?.message}
+      loadError={loaded ? undefined : asset.error?.message}
       onRetry={() => void asset.refetch()}
       descriptor={pyramid.data}
-      collection={<PhotoStackFilmstrip stack={stack} selectedId={currentId} onSelect={select} />}
+      collection={
+        <>
+          <PhotoStackFilmstrip
+            stack={stack}
+            selectedId={currentId}
+            onSelect={select}
+            members={members}
+            coverAction={
+              <button
+                type="button"
+                className={styles.coverAction}
+                aria-pressed={isCover}
+                disabled={saving || !displayed || isCover}
+                onClick={() => void changeCover()}
+              >
+                {isCover ? <IconStarFilled size={16} /> : <IconStar size={16} />}
+                {isCover ? t('当前主图') : saving ? t('保存中…') : t('设为主图')}
+              </button>
+            }
+          />
+          {(error || coverStatus === 'failed') && (
+            <span role="alert">{error ?? t('保存失败，请重试。')}</span>
+          )}
+        </>
+      }
       onClose={onClose}
       onLocate={onLocate}
       onEdit={onEdit}
@@ -120,24 +170,9 @@ export function PhotoStackLightbox({
           )}
           <button
             type="button"
-            aria-label={t('设为主图')}
-            disabled={pending || !displayed || stack.bestAssetId === currentId}
-            onClick={() => void changeCover()}
-          >
-            {stack.bestAssetId === currentId ? (
-              <IconStarFilled size={16} />
-            ) : (
-              <IconStar size={16} />
-            )}
-            <span data-viewer-compact-label>
-              {stack.bestAssetId === currentId ? t('当前主图') : t('设为主图')}
-            </span>
-          </button>
-          <button
-            type="button"
             aria-label={t('取消分组')}
             title={t('取消分组')}
-            disabled={pending}
+            disabled={saving}
             onClick={() => {
               setPending(true);
               setError(null);
@@ -163,7 +198,6 @@ export function PhotoStackLightbox({
             <IconLayersSubtract size={16} />
             <span>{t('取消分组')}</span>
           </button>
-          {error && <span role="alert">{error}</span>}
         </StackActions>
       }
     />

@@ -106,3 +106,25 @@
     padding-bottom: 2px;
   }
 }
+
+.root .coverAction {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 12px;
+  min-height: 40px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--ui-text);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  border-radius: var(--ui-radius-control);
+}
+.root .coverAction[aria-pressed='true'] {
+  color: #ffd166;
+  opacity: 1;
+}
+.root .coverAction:enabled:hover {
+  border-color: var(--ui-accent);
+}

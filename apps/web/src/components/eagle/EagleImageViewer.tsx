@@ -678,7 +678,6 @@ export function EagleImageViewer({
       )}
       <EagleImageCopyButton asset={asset} sourceUrl={image.src} />
       {actions}
-      {collection}
     </>
   );
   return (
