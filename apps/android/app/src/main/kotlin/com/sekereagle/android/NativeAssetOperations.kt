@@ -28,7 +28,9 @@ internal data class NativeAssetOperation(
                 "SEND" -> if (mode == GalleryMode.PHOTO) "发送到素材" else "发送到照片"
                 "TRASH" -> "移入回收站"
                 "RESTORE" -> "恢复"
-                else -> "清空回收站"
+                "EMPTY_TRASH" -> "清空回收站"
+                "METADATA_COMMAND" -> "更新图库信息"
+                else -> "图库操作"
             }
 
     val progress
@@ -69,14 +71,13 @@ internal class NativeAssetOperations(private val session: NativeSession) {
         }
 
     suspend fun list(): List<NativeAssetOperation> =
+        GalleryMode.entries.flatMap { list(it) }
+
+    private suspend fun list(mode: GalleryMode): List<NativeAssetOperation> =
         withContext(Dispatchers.IO) {
-            GalleryMode.entries.flatMap { mode ->
-                val rows =
-                    session.array(
-                        "${NativeGalleryPolicy.base(mode.name)}/operations?publicOnly=true"
-                    )
-                (0 until rows.length()).map { index -> parse(rows.getJSONObject(index), mode) }
-            }
+            val rows =
+                session.array("${NativeGalleryPolicy.base(mode.name)}/operations?publicOnly=true")
+            (0 until rows.length()).map { index -> parse(rows.getJSONObject(index), mode) }
         }
 
     /** Polls the bounded active/recent projection until the operation reaches a terminal state. */
@@ -87,11 +88,11 @@ internal class NativeAssetOperations(private val session: NativeSession) {
     ): NativeAssetOperation? {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            val current = list().firstOrNull { it.id == id && it.mode == mode }
+            val current = list(mode).firstOrNull { it.id == id }
             if (current != null && !current.pending) return current
             delay(1_000)
         }
-        return list().firstOrNull { it.id == id && it.mode == mode }
+        return list(mode).firstOrNull { it.id == id && !it.pending }
     }
 
     private fun parse(row: JSONObject, mode: GalleryMode) =

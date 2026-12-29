@@ -378,6 +378,10 @@ fun NativeViewer(
     if (stackOpen && asset.stackId != null)
         NativeStackSheet(
             asset = asset,
+            items = state.items,
+            busy = state.busy || state.loading,
+            message = state.message,
+            onSetCover = { model.setStackCover(asset.stackId, it) },
             mode = state.mode,
             repo = repo,
             onSelect = {

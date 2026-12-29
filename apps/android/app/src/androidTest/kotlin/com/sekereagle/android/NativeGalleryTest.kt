@@ -235,14 +235,16 @@ class NativeGalleryTest {
         }
         compose.onNodeWithTag("asset:$first").performTouchInput { longClick() }
         compose.onNodeWithText("评分").performClick()
-        compose.onNodeWithContentDescription("3 星").performClick()
+        // Tapping the existing rating clears it. The same fixture may have been used before.
+        val rating = if (currentModel().state.value.items.first { it.id == first }.rating == 3) 2 else 3
+        compose.onNodeWithContentDescription("$rating 星").performClick()
         compose.onNodeWithText("应用").assertIsDisplayed().performClick()
         compose.waitUntil(15_000) {
             compose.onAllNodesWithTag("native-selection-count").fetchSemanticsNodes().isEmpty() &&
                 !currentModel().state.value.busy &&
                 !currentModel().state.value.loading
         }
-        assertEquals(3, session.json("GET", "/api/photos/assets/$first").getInt("rating"))
+        assertEquals(rating, session.json("GET", "/api/photos/assets/$first").getInt("rating"))
         val filtered = session.json("GET", "/api/photos/assets?manualTagIds=$tagId")
         assertTrue(
             (0 until filtered.getJSONArray("items").length()).any {
@@ -361,7 +363,9 @@ class NativeGalleryTest {
             assertEquals(404, e.status)
         }
         kotlinx.coroutines.runBlocking {
-            repo.change(GalleryMode.PHOTO, listOf(asset), "rating", rating = 4)
+            val command = repo.change(GalleryMode.PHOTO, listOf(asset), "rating", rating = 4)
+            val receipt = repo.assetOperations.await(GalleryMode.PHOTO, requireNotNull(command), 20_000)
+            assertEquals("COMPLETED", receipt?.state)
         }
         try {
             kotlinx.coroutines.runBlocking {
@@ -372,6 +376,59 @@ class NativeGalleryTest {
             assertEquals(409, e.status)
         }
         assertEquals(4, session.json("GET", "/api/photos/assets/$first").getInt("rating"))
+    }
+
+    @Test
+    fun stackCoverPersistsWithoutChangingViewerOrSelection() {
+        login()
+        firstAsset()
+        val model =
+            androidx.lifecycle.ViewModelProvider(compose.activity)[NativeGalleryViewModel::class.java]
+        val session = NativeSession.open(context, credentials.getString("origin"))
+        val repo = NativeGalleryRepository(session, "cover-test")
+        val mode = GalleryMode.PHOTO
+        val base = "/api/photos/photography/groups"
+        fun awaitCommand(result: JSONObject) {
+            val receipt = kotlinx.coroutines.runBlocking {
+                repo.assetOperations.await(mode, result.getString("id"), 20_000)
+            }
+            assertEquals("COMPLETED", receipt?.state)
+        }
+        val pair = model.state.value.items.filter {
+            !it.video && it.stackId == null && it.lifecycleStatus == "READY"
+        }.take(2)
+        assertEquals(2, pair.size)
+        awaitCommand(session.json("POST", "$base/manual",
+            JSONObject().put("assetIds", org.json.JSONArray(pair.map { it.id }))))
+        val id = pair.first().id
+        compose.runOnIdle { model.refresh() }
+        compose.waitUntil(20_000) {
+            model.state.value.items.any { it.id == id && it.stackId != null }
+        }
+        val member = model.state.value.items.first { it.id == id }
+        val groupId = requireNotNull(member.stackId)
+        try {
+            val next = member.stackAssetIds.single { it != member.stackBestAssetId }
+            compose.runOnIdle { model.openAsset(id) }
+            compose.onNodeWithText("同组 2 张", substring = true).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("stack-set-cover:$next").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("stack-set-cover:$next").assertIsEnabled().performClick()
+            compose.waitUntil(20_000) {
+                model.state.value.items.any { it.id == id && it.stackBestAssetId == next }
+            }
+            compose.onNodeWithTag("stack-cover:$next", useUnmergedTree = true).assertIsDisplayed()
+            assertEquals(id, model.state.value.viewerId)
+            val page = kotlinx.coroutines.runBlocking { repo.page(mode, "") }
+            assertEquals(next, page.stacks.single { it.id == groupId }.bestAssetId)
+            back()
+            back()
+            assertFalse(model.state.value.selecting)
+            assertTrue(model.state.value.selected.isEmpty())
+        } finally {
+            awaitCommand(session.json("PATCH", "$base/$groupId", JSONObject().put("dismissed", true)))
+        }
     }
 
     @Test
@@ -404,6 +461,9 @@ class NativeGalleryTest {
         )
         compose.onNodeWithTag("native-viewer").assertExists()
         capture("native-viewer-favorite-glass.png")
+        back()
+        assertFalse(currentModel().state.value.selecting)
+        assertTrue(currentModel().state.value.selected.isEmpty())
     }
 
     @Test
@@ -544,10 +604,21 @@ class NativeGalleryTest {
         assertEquals(GallerySort.CAPTURED_AT, restored.state.value.sort)
         verify("MATERIAL", "CAPTURED_AT")
         compose.onNodeWithContentDescription("搜索").performClick()
+        compose.runOnUiThread { restored.clearHistory() }
         compose.onNodeWithText("试试搜索").assertDoesNotExist()
         compose.onNodeWithText("旅行").assertDoesNotExist()
-        compose.onNodeWithText("搜索历史").assertExists()
+        compose.onNodeWithText("搜索历史").assertDoesNotExist()
         capture("native-search-without-suggestions.png")
+        compose.onNodeWithTag("search-input").performTextInput("public-sample")
+        compose.onNodeWithTag("search-input").performImeAction()
+        compose.onNodeWithText("修改条件").performClick()
+        compose.onNodeWithText("搜索历史").assertExists()
+        compose.onNodeWithContentDescription("关闭搜索").performClick()
+        back()
+        firstAsset()
+        compose.onNodeWithContentDescription("搜索").performClick()
+        compose.onNodeWithTag("native-search").assertIsDisplayed()
+        compose.onNodeWithText("搜索历史").assertExists()
         back()
         if (compose.onAllNodesWithTag("native-search").fetchSemanticsNodes().isNotEmpty()) back()
         compose.onNodeWithTag("native-search").assertDoesNotExist()

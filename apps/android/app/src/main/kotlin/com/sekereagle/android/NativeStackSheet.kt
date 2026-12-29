@@ -13,21 +13,27 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NativeStackSheet(
     asset: NativeAsset,
+    items: List<NativeAsset>,
+    busy: Boolean,
+    message: String?,
+    onSetCover: (String) -> Unit,
     mode: GalleryMode,
     repo: NativeGalleryRepository,
     onSelect: (NativeAsset) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val loaded = remember(items, asset.stackId) {
+        items.filter { it.stackId == asset.stackId }.associateBy { it.id }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF1C1C1F),
@@ -44,11 +50,16 @@ internal fun NativeStackSheet(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
             )
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (message != null) Text(message, color = NativeMuted, fontSize = 13.sp)
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                 items(asset.stackAssetIds, key = { it }) { id ->
                     StackMemberRow(
                         id = id,
                         current = asset,
+                        loaded = loaded[id],
+                        busy = busy,
+                        onSetCover = onSetCover,
                         mode = mode,
                         repo = repo,
                         onSelect = onSelect,
@@ -63,29 +74,34 @@ internal fun NativeStackSheet(
 private fun StackMemberRow(
     id: String,
     current: NativeAsset,
+    loaded: NativeAsset?,
+    busy: Boolean,
+    onSetCover: (String) -> Unit,
     mode: GalleryMode,
     repo: NativeGalleryRepository,
     onSelect: (NativeAsset) -> Unit,
 ) {
-    var member by remember(id) { mutableStateOf(if (id == current.id) current else null) }
-    var failed by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id) {
-        if (member != null) return@LaunchedEffect
-        member =
-            withContext(Dispatchers.IO) {
-                    runCatching { repo.detail(mode, id) }
-                        .getOrNull()
-                        ?.copy(
-                            stackId = current.stackId,
-                            stackAssetIds = current.stackAssetIds,
-                            stackBestAssetId = current.stackBestAssetId,
-                            stackCoverId = current.stackCoverId,
-                            stackHasEditedMember = current.stackHasEditedMember,
-                        )
-                }
-                .also { failed = it == null }
+    var detail by remember(repo, id) { mutableStateOf<NativeAsset?>(null) }
+    var failed by remember(repo, id) { mutableStateOf(false) }
+    LaunchedEffect(repo, id, loaded != null) {
+        if (loaded != null || detail != null) return@LaunchedEffect
+        detail =
+            try {
+                repo.detail(mode, id)
+            } catch (reason: kotlinx.coroutines.CancellationException) {
+                throw reason
+            } catch (_: Exception) {
+                failed = true
+                null
+            }
     }
-    val value = member
+    val value = loaded ?: detail?.copy(
+        stackId = current.stackId,
+        stackAssetIds = current.stackAssetIds,
+        stackBestAssetId = current.stackBestAssetId,
+        stackCoverId = current.stackCoverId,
+        stackHasEditedMember = current.stackHasEditedMember,
+    )
     Row(
         Modifier.fillMaxWidth()
             .clickable(enabled = value != null) { value?.let(onSelect) }
@@ -112,7 +128,7 @@ private fun StackMemberRow(
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(
                 when {
-                    failed -> "无法读取"
+                    failed && value == null -> "无法读取"
                     value == null -> "正在读取…"
                     value.edited -> "已编辑"
                     current.stackHasEditedMember -> "原片"
@@ -127,14 +143,23 @@ private fun StackMemberRow(
                 fontSize = 12.sp,
             )
         }
-        if (value?.id == current.stackBestAssetId)
+        if (id == current.id)
+            Text("当前", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+        if (id == current.stackBestAssetId) {
             Icon(
                 Icons.Outlined.Star,
-                "当前主图",
-                Modifier.size(18.dp),
+                null,
+                Modifier.padding(start = 8.dp).size(18.dp),
                 tint = Color(0xFFFFD166),
             )
-        if (value?.id == current.id)
-            Text("当前", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+            Text("当前主图", color = Color(0xFFFFD166), fontSize = 13.sp,
+                modifier = Modifier.testTag("stack-cover:$id"))
+        } else {
+            TextButton(
+                onClick = { onSetCover(id) },
+                enabled = !busy && value?.lifecycleStatus == "READY",
+                modifier = Modifier.testTag("stack-set-cover:$id"),
+            ) { Text("设为主图") }
+        }
     }
 }

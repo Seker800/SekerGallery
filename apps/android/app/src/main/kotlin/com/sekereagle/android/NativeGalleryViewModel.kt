@@ -1610,6 +1610,51 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun setStackCover(groupId: String, assetId: String) {
+        val snapshot = state.value
+        val repo = repository ?: return
+        if (snapshot.mode != GalleryMode.PHOTO || snapshot.trash || snapshot.busy || snapshot.loading)
+            return
+        val current = snapshot.items.firstOrNull { it.id == snapshot.viewerId } ?: return
+        if (current.stackId != groupId || assetId !in current.stackAssetIds ||
+            assetId == current.stackBestAssetId) return
+        mutable.value = snapshot.copy(busy = true, message = null)
+        viewModelScope.launch {
+            try {
+                val operationId = repo.setStackBest(snapshot.mode, groupId, assetId)
+                if (repository !== repo) return@launch
+                if (operationId == null) {
+                    mutable.value = state.value.copy(busy = false, message = "主图未确认，请刷新核对")
+                    return@launch
+                }
+                watchOperation(
+                    snapshot.mode,
+                    operationId,
+                    onCommitted = {
+                        // The group stays at its timeline anchor, even beyond the first page.
+                        val latest = state.value
+                        mutable.value =
+                            latest.copy(
+                                busy = false,
+                                message = null,
+                                items = latest.items.map { item ->
+                                    if (item.stackId == groupId && assetId in item.stackAssetIds)
+                                        item.copy(stackBestAssetId = assetId, stackCoverId = assetId)
+                                    else item
+                                },
+                            )
+                    },
+                )
+            } catch (reason: CancellationException) {
+                throw reason
+            } catch (reason: Exception) {
+                if (repository !== repo) return@launch
+                if (reason is NativeSession.Failure && reason.status == 401) expire()
+                else mutable.value = state.value.copy(busy = false, message = "主图保存失败，请重试")
+            }
+        }
+    }
+
     fun openStackAsset(asset: NativeAsset) {
         val current = state.value
         if (current.items.any { it.id == asset.id }) {
@@ -1758,6 +1803,7 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
         mode: GalleryMode,
         operationId: String,
         onFailure: (() -> Unit)? = null,
+        onCommitted: (() -> Unit)? = null,
         onDone: (() -> Unit)? = null,
     ) {
         val repo = repository ?: run {
@@ -1781,6 +1827,12 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
                         return@launch
                     }
                     val failed = result.failed > 0 || result.state == "STOPPED"
+                    if (onCommitted != null && state.value.mode == mode) {
+                        if (failed || result.cancelled > 0 || result.state != "COMPLETED")
+                            mutable.value = state.value.copy(busy = false, message = "操作未完成，请刷新核对")
+                        else onCommitted()
+                        return@launch
+                    }
                     if (failed) onFailure?.invoke()
                     if (state.value.mode == mode) {
                         refreshWindow(failed, fromOperation = true)
@@ -1788,12 +1840,17 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
                         mutable.value = state.value.copy(busy = false)
                         staleLibraries.add(mode)
                     }
-                    mutable.value =
-                        state.value.copy(
-                            message =
-                                if (failed) "操作已结束，其中 ${result.failed} 项失败，请刷新核对"
-                                else "已完成，共 ${result.total} 项"
-                        )
+                    val message =
+                        if (failed) "操作已结束，其中 ${result.failed} 项失败，请刷新核对"
+                        else if (result.cancelled > 0) "已取消 ${result.cancelled} 项"
+                        else "已完成，共 ${result.total} 项"
+                    mutable.value = state.value.copy(message = message)
+                    if (!failed && result.cancelled == 0) {
+                        viewModelScope.launch {
+                            kotlinx.coroutines.delay(2200)
+                            if (repository === repo && state.value.message === message) dismissMessage()
+                        }
+                    }
                 } catch (reason: CancellationException) {
                     throw reason
                 } catch (reason: Exception) {

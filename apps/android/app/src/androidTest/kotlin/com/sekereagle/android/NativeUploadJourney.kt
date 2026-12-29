@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.lifecycle.ViewModelProvider
@@ -73,10 +75,14 @@ internal class NativeUploadJourney(
                     }
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
+        val picker = ActivityResultContracts.PickMultipleVisualMedia().createIntent(
+            context,
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+        )
         val filter =
-            IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                addDataType("*/*")
+            IntentFilter(requireNotNull(picker.action)).apply {
+                picker.categories?.forEach { addCategory(it) }
+                picker.type?.let { addDataType(it) }
             }
         val monitor =
             instrumentation.addMonitor(
@@ -131,7 +137,7 @@ internal class NativeUploadJourney(
         }
     }
 
-    private fun finish(uploaded: Int, skipped: Int) {
+    private fun finish(uploaded: Int, skipped: Int, totalDone: Int, failed: Int = 0) {
         compose.runOnUiThread { model().openTransfers() }
         compose.waitUntil(30000) {
             model()
@@ -144,14 +150,15 @@ internal class NativeUploadJourney(
                     !it.waiting &&
                         it.progress?.phase == NativeUploadPhase.FINISHED &&
                         it.progress.uploaded == uploaded &&
-                        it.progress.skipped == skipped
+                        it.progress.skipped == skipped &&
+                        it.progress.issues.size == failed
                 } == true
         }
         compose.onNodeWithTag("transfer-tab-manual").performClick()
         compose
             .onNodeWithTag("upload-status")
             .performScrollTo()
-            .assertTextEquals("已完成 ${uploaded + skipped} · 入库校验 0 · 排队 0 · 失败 0")
+            .assertTextEquals("已完成 $totalDone · 入库校验 0 · 排队 0 · 失败 $failed")
     }
 
     private fun dismiss() {
@@ -197,7 +204,7 @@ internal class NativeUploadJourney(
                 model.transfers.state.value.batches.first { it.id == batchId }.entries.size,
             )
             capture("native-upload-confirm.png")
-            finish(2, 0)
+            finish(2, 0, totalDone = 2)
             val photo = list(GalleryMode.PHOTO)
             assertEquals(2, photo.size)
             for (source in listOf(first, second)) {
@@ -207,16 +214,20 @@ internal class NativeUploadJourney(
             capture("native-upload-result.png")
             dismiss()
             choose(listOf(first, second), "照片")
-            finish(0, 2)
+            finish(0, 2, totalDone = 4)
             dismiss()
             val old = photo.first { it.getString("originalName") == first.name }.getString("id")
-            session.json(
+            val removal = session.json(
                 "POST",
                 "/api/photos/assets/batch/trash",
                 JSONObject().put("assetIds", JSONArray(listOf(old))),
             )
+            val receipt = kotlinx.coroutines.runBlocking {
+                NativeAssetOperations(session).await(GalleryMode.PHOTO, removal.getString("id"), 20_000)
+            }
+            assertEquals("COMPLETED", receipt?.state)
             choose(listOf(first), "照片")
-            finish(1, 0)
+            finish(1, 0, totalDone = 5)
             dismiss()
             assertFalse(
                 list(GalleryMode.PHOTO)
@@ -224,8 +235,8 @@ internal class NativeUploadJourney(
                     .getString("id") == old
             )
             choose(listOf(second, invalid), "照片")
-            finish(0, 1)
-            compose.onNodeWithText("1 项失败").assertExists()
+            finish(0, 1, totalDone = 6, failed = 1)
+            compose.onNodeWithText("1 个文件上传失败").assertExists()
             context.contentResolver.update(
                 invalid.uri,
                 ContentValues().apply {
@@ -240,12 +251,12 @@ internal class NativeUploadJourney(
                 null,
                 null,
             ) // Retry must not read an already successful input again.
-            compose.onNodeWithText("重试未完成项").performScrollTo().performClick()
-            finish(1, 1)
+            compose.onNodeWithText("重试失败 1").performScrollTo().performClick()
+            finish(1, 1, totalDone = 7)
             dismiss()
             compose.onNodeWithTag("mode:MATERIAL").performClick()
             choose(listOf(first), "素材")
-            finish(1, 0)
+            finish(1, 0, totalDone = 8)
             dismiss()
             val material = list(GalleryMode.MATERIAL).single()
             assertTrue(photo.none { it.getString("id") == material.getString("id") })

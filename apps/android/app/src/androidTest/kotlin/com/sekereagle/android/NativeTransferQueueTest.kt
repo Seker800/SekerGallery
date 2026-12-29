@@ -134,7 +134,7 @@ class NativeTransferQueueTest {
         fun outputs(): List<android.net.Uri> =
             context.contentResolver
                 .query(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                     arrayOf("_id"),
                     "_display_name LIKE ?",
                     arrayOf(fileName.removeSuffix(".png") + "%"),
@@ -144,7 +144,7 @@ class NativeTransferQueueTest {
                     buildList {
                         while (cursor.moveToNext()) add(
                             android.content.ContentUris.withAppendedId(
-                                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                                 cursor.getLong(0),
                             )
                         )

@@ -316,6 +316,18 @@ public final class MobileBackupTest {
     return release;
   }
 
+  private void assertNoNewUploads() throws Exception {
+    // The summary counts are cumulative. Only transferRows is reset for each fresh scan.
+    JSONArray transfers = new JSONArray(settings.value(scope, "transferRows", ""));
+    for (int i = 0; i < transfers.length(); i++) {
+      String row = transfers.getString(i);
+      assertFalse(row, row.endsWith("已上传") || row.endsWith("已入库"));
+    }
+    try (BackupJournal journal = new BackupJournal(context)) {
+      assertEquals(0, journal.scanCounts(scope)[3]);
+    }
+  }
+
   private void runScan() throws Exception {
     String previous = settings.value(scope, "lastFinished", "");
     getInstrumentation()
@@ -1081,15 +1093,17 @@ public final class MobileBackupTest {
     assertTrue(exists(first, "photos"));
     assertFalse(exists(first, "eagle"));
     assertTrue(settings.value(scope, "counts", "").contains("已上传 1"));
-    assertTrue(settings.value(scope, "counts", "").contains("已存在 1"));
+    try (BackupJournal journal = new BackupJournal(context)) {
+      assertArrayEquals(new int[] {2, 1, 1, 0}, journal.scanCounts(scope));
+    }
     runScan();
     assertTrue(settings.value(scope, "counts", "").contains("已记录 2"));
-    assertTrue(settings.value(scope, "counts", "").contains("已上传 0"));
+    assertNoNewUploads();
     ContentValues renamed = new ContentValues();
     renamed.put(MediaStore.MediaColumns.DISPLAY_NAME, "renamed.png");
     context.getContentResolver().update(first, renamed, null, null);
     runScan();
-    assertTrue(settings.value(scope, "counts", "").contains("已上传 0"));
+    assertNoNewUploads();
     Uri later = image("new-after-first-scan.png", color ^ 0x111111, true);
     String previous = settings.value(scope, "lastFinished", "");
     settings.setFlag(scope, "auto", true);
@@ -1103,7 +1117,7 @@ public final class MobileBackupTest {
         90000,
         "open automatically backs up new image");
     assertTrue(exists(later, "photos"));
-    assertTrue(settings.value(scope, "counts", "").contains("已上传 1"));
+    assertTrue(settings.value(scope, "transferRows", "").contains("new-after-first-scan.png"));
     assertFalse(exists(pending, "photos"));
     settings.setFlag(scope, "auto", false);
     JSONArray rules = settings.rules(scope);
@@ -1202,7 +1216,7 @@ public final class MobileBackupTest {
     for (Uri uri : files) assertTrue(exists(uri, "photos"));
     runScan();
     assertTrue(settings.value(scope, "counts", "").contains("已记录 2"));
-    assertTrue(settings.value(scope, "counts", "").contains("已上传 0"));
+    assertNoNewUploads();
   }
 
   @Test

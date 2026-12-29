@@ -14,6 +14,7 @@ class NativeFavoriteRepositoryTest {
     private class Fixture : AutoCloseable {
         val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         val origin = "http://127.0.0.1:${socket.localPort}"
+        val reads = CopyOnWriteArrayList<String>()
         val writes = CopyOnWriteArrayList<Pair<String, JSONObject>>()
         @Volatile var exists = true
         @Volatile var privateTag = false
@@ -45,12 +46,15 @@ class NativeFavoriteRepositoryTest {
                             java.io.DataInputStream(input).readFully(body)
                             val path = request[1]
                             val post = request[0] == "POST"
+                            if (!post) reads.add(path)
                             if (post) writes.add(path to JSONObject(String(body)))
                             val creating =
                                 post && path.endsWith("/manual-tags") && !path.contains("/batch/")
                             val status = if (creating && conflict) 409 else 200
                             val payload =
                                 when {
+                                    path.endsWith("/operations?publicOnly=true") ->
+                                        """[{"id":"op","kind":"METADATA_COMMAND","state":"COMPLETED"}]"""
                                     creating -> {
                                         exists = true
                                         "{\"id\":\"favorite\",\"name\":\"收藏\"}"
@@ -92,6 +96,18 @@ class NativeFavoriteRepositoryTest {
             NativeSession.open(context, fixture.origin),
             "favorite-fixture",
         )
+    }
+
+    @Test
+    fun waitingForOneOperationReadsOnlyItsOwnLibrary() = runBlocking {
+        Fixture().use { fixture ->
+            val operations = repo(fixture).assetOperations
+            val result = operations.await(GalleryMode.PHOTO, "op")
+            assertEquals(GalleryMode.PHOTO, result?.mode)
+            assertEquals(listOf("/api/photos/operations?publicOnly=true"), fixture.reads)
+            assertEquals(GalleryMode.entries.toSet(), operations.list().map { it.mode }.toSet())
+            assertEquals(3, fixture.reads.size)
+        }
     }
 
     @Test
