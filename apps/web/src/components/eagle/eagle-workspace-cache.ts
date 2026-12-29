@@ -124,7 +124,8 @@ class EagleWorkspaceCache {
       kind === 'TRASH' ||
       kind === 'RESTORE' ||
       kind === 'SEND' ||
-      (kind === 'METADATA_COMMAND' && assetMetadataChange(summary.commandType));
+      (kind === 'METADATA_COMMAND' &&
+        (assetMetadataChange(summary.commandType) || summary.commandType === 'PHOTO_GROUP_UPDATE'));
     if (!shortAction || !(queued || running) || !this.operations.get(summary.id)?.pending) {
       void this.client.invalidateQueries({ queryKey: this.#keys.operations });
       return;

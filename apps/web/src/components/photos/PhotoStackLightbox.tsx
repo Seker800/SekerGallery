@@ -94,7 +94,7 @@ export function PhotoStackLightbox({
     setError(null);
     try {
       const result = await updatePhotoGroup(stack.id, { bestAssetId: currentId });
-      if (observeAcceptedOperation(client, ownerId, 'PHOTO', result)) {
+      if (observeAcceptedOperation(client, ownerId, 'PHOTO', result, stack.assetIds)) {
         setCoverOperation(result.id);
         return;
       }

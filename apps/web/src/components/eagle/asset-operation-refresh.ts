@@ -34,7 +34,7 @@ import {
   ratingListMembershipSensitive,
   tagListMembershipSensitive,
 } from './eagle-list-dependencies';
-type MetadataChange = NonNullable<ReturnType<typeof assetMetadataChange>> | 'all';
+type MetadataChange = NonNullable<ReturnType<typeof assetMetadataChange>> | 'all' | 'cover';
 type AssetListView = 'ACTIVE' | 'PRIVATE' | 'TRASH';
 
 /** Only facts that can change a cached derived file invalidate the desktop cache. */
@@ -149,6 +149,7 @@ export class AssetOperationRefresher {
       {
         predicate: ({ queryKey: key, state }) => {
           if (isEagleTaskCenterKey(key, this.ownerId, mode)) return true;
+          if (changes.size === 1 && changes.has('cover')) return false;
           if (
             !isEagleQuery(key, this.ownerId, mode) ||
             isEagleOperationKey(key, this.ownerId, mode)
@@ -244,14 +245,28 @@ export class AssetOperationRefresher {
           receipts.every((receipt) => receipt.assetIds.every((id) => membership.has(id)))
         )
           change = assetMetadataChange(actual.commandType) ?? 'all';
-        if (actual.commandType !== 'DUPLICATE_IGNORE')
+        // A locally initiated cover edit only updates the photo group. Commands
+        // recovered after a reload lack this scope and still get full reconciliation.
+        const members = changes.get(actual.id)?.requestAssetIds;
+        const coverMembers =
+          mode === 'PHOTO' &&
+          actual.commandType === 'PHOTO_GROUP_UPDATE' &&
+          !privacyTouched &&
+          members?.length
+            ? new Set(members)
+            : undefined;
+        if (coverMembers) change = 'cover';
+        else if (actual.commandType !== 'DUPLICATE_IGNORE')
           await this.refreshLoadedFacts(mode, epoch, change === 'all' ? undefined : membership);
         if (
           mode === 'PHOTO' &&
           (actual.commandType?.startsWith('PHOTO_GROUP') ||
             actual.commandType === 'BATCH_EDIT_RENDER')
         )
-          await this.refreshPhotoStacks(mode, epoch, actual.commandType === 'BATCH_EDIT_RENDER');
+          await this.refreshPhotoStacks(mode, epoch, {
+            existingCollectionsOnly: actual.commandType === 'BATCH_EDIT_RENDER',
+            coverMembers,
+          });
         if (privacyTouched) await getDesktopCacheBridge()?.clearCache();
         if (changes.epoch !== epoch || this.disposed) return;
       }
@@ -319,7 +334,10 @@ export class AssetOperationRefresher {
   private async refreshPhotoStacks(
     mode: LibraryMode,
     epoch: number,
-    existingCollectionsOnly = false,
+    {
+      existingCollectionsOnly,
+      coverMembers,
+    }: { existingCollectionsOnly: boolean; coverMembers?: ReadonlySet<string> },
   ) {
     const cache = getEagleWorkspaceCache(this.client, this.ownerId, mode);
     const queries = this.client.getQueryCache().findAll({
@@ -333,7 +351,16 @@ export class AssetOperationRefresher {
       const fn = query.options.queryFn;
       if (!data?.pages.length || typeof fn !== 'function') continue;
       for (let index = 0; index < data.pages.length; index++) {
-        if (existingCollectionsOnly && !data.pages[index].photoStacks?.length) continue;
+        const page = data.pages[index];
+        if (existingCollectionsOnly && !page.photoStacks?.length) continue;
+        if (coverMembers) {
+          const affected = (id: string) => coverMembers.has(id);
+          if (
+            !page.assetIds.some(affected) &&
+            !page.photoStacks?.some((stack) => stack.assetIds.some(affected))
+          )
+            continue;
+        }
         const fresh = await this.client.fetchQuery<NormalizedEagleAssetPage>({
           queryKey: [...query.queryKey, 'operation-stack-page', data.pageParams[index]],
           gcTime: 0,

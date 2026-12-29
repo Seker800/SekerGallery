@@ -28,12 +28,13 @@ export function observeAcceptedOperation(
   ownerId: string,
   mode: LibraryMode,
   value: unknown,
+  affectedAssetIds: string[] = [],
 ): value is AssetOperationSummary {
   if (!isAcceptedOperation(value) || value.libraryMode !== mode) return false;
   const cache = getEagleWorkspaceCache(client, ownerId, mode);
   const current = cache.operations.get(value.id);
   if (current?.summary && JSON.stringify(current.summary) === JSON.stringify(value)) return true;
-  cache.beginOperation(value.id, value.kind, []);
+  cache.beginOperation(value.id, value.kind, affectedAssetIds);
   cache.observeAccepted(value);
   return true;
 }

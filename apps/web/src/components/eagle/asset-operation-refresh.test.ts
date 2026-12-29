@@ -893,3 +893,66 @@ it('publishes the first import results with one read and preserves twelve loaded
     vi.useRealTimers();
   }
 });
+
+it('reconciles a local cover change only on member pages without rereading asset facts', async () => {
+  const f = fixture();
+  const { observeAcceptedOperation } = await import('../../lib/accepted-operation');
+  const api = await import('../../lib/eagle-api');
+  const listEagleAssetFacts = vi.fn(async () => []);
+  vi.spyOn(api, 'createEagleApi').mockReturnValue({
+    ...api.createEagleApi('PHOTO'),
+    listEagleAssetFacts,
+  } as never);
+  const tags = ['eagle', 'owner', 'PHOTO', 'tags'];
+  const tasks = ['task-center', 'owner', 'PHOTO'];
+  f.client.setQueryData(tags, []);
+  f.client.setQueryData(tasks, []);
+  const stack = { id: 'group', assetIds: ['a-2', 'b-11'], bestAssetId: 'b-11' };
+  const completed = {
+    ...summary('METADATA_COMMAND'),
+    commandType: 'PHOTO_GROUP_UPDATE',
+    completed: 1,
+    total: 1,
+    failed: 0,
+    errors: [],
+    state: 'COMPLETED' as const,
+  };
+  mocks.results.mockResolvedValue({
+    operation: completed,
+    revision: 'v1',
+    membership: [],
+    receipts: [],
+    nextCursor: null,
+  });
+  f.queryFn.mockResolvedValue({
+    assetIds: ['moved'],
+    nextCursor: 'different',
+    photoStacks: [stack],
+  } as never);
+  try {
+    observeAcceptedOperation(
+      f.client,
+      'owner',
+      'PHOTO',
+      { ...completed, state: 'QUEUED', completed: 0, queued: 1 },
+      stack.assetIds,
+    );
+    await f.refresher.reconcile('PHOTO', completed);
+    expect(listEagleAssetFacts).not.toHaveBeenCalled();
+    expect(f.client.getQueryState(tags)?.isInvalidated).toBe(false);
+    expect(f.client.getQueryState(tasks)?.isInvalidated).toBe(true);
+    expect(
+      f.queryFn.mock.calls.map(([context]) => (context as { pageParam: string }).pageParam),
+    ).toEqual(['2', '11']);
+    const data = f.client.getQueryData<typeof f.data>(f.key)!;
+    expect(data.pageParams).toEqual(f.data.pageParams);
+    expect(data.pages).toEqual(
+      f.data.pages.map((page, i) =>
+        i === 2 || i === 11 ? { ...page, photoStacks: [stack] } : page,
+      ),
+    );
+  } finally {
+    vi.restoreAllMocks();
+    f.close();
+  }
+});
