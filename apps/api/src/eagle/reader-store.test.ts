@@ -160,3 +160,30 @@ test('semantic memory exhaustion leaves ordinary metadata queries usable', async
     else process.env.EAGLE_READER_QUERY_WORKSPACE_BYTES = previous;
   }
 });
+
+test('a large refresh binds changed ids once per query and preserves both scopes', async () => {
+  const ids = Array.from({ length: 59400 }, (_, i) => `photo-${i}`);
+  const calls: { sql: string; values: unknown[] }[] = [];
+  await readMemoryAssets(
+    {
+      query: async (sql: string, values: unknown[]) => {
+        calls.push({ sql, values });
+        return { rows: [] };
+      },
+    } as never,
+    scope,
+    ids,
+  );
+  assert.ok(calls.some(({ sql }) => sql.includes('FROM "EaglePhotoMetadata"')));
+  for (const { sql, values } of calls) {
+    assert.equal(values.filter(Array.isArray).length, 1);
+    assert.equal(values.find(Array.isArray), ids);
+    assert.match(sql, /ANY\(\$\d+::text\[\]\)/);
+    for (const field of ['ownerId', 'libraryMode']) {
+      assert.ok(sql.includes(`a."${field}"=`));
+      if (sql.includes('JOIN "EagleAsset"')) {
+        assert.ok(sql.includes(`c."${field}"=`) || sql.includes(`m."${field}"=`));
+      }
+    }
+  }
+});

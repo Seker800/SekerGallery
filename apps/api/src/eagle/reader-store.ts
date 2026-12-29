@@ -38,15 +38,18 @@ export async function readMemoryAssets(
   update?: { tables: ReadonlySet<string>; rows: MemoryAsset[] },
 ): Promise<MemoryAsset[]> {
   if (ids?.length === 0) return [];
-  const scopedFor = (
-    alias: string,
-    key: string,
-  ) => Prisma.sql`${Prisma.raw(alias)}."ownerId"=${scope.ownerId}
-    AND ${Prisma.raw(alias)}."libraryMode"=${scope.libraryMode}::"LibraryMode"
-    ${ids ? Prisma.sql`AND ${Prisma.raw(alias)}.${Prisma.raw('"' + key + '"')} IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))` : Prisma.empty}`;
-  const scoped = scopedFor('a', 'id');
-  const relationScope = Prisma.sql`${scoped} AND ${scopedFor('c', 'assetId')}`;
-  const metadataScope = Prisma.sql`${scoped} AND ${scopedFor('m', 'assetId')}`;
+  const scopeFor = (alias: 'a' | 'c' | 'm') =>
+    Prisma.sql`${Prisma.raw(alias)}."ownerId"=${scope.ownerId}
+      AND ${Prisma.raw(alias)}."libraryMode"=${scope.libraryMode}::"LibraryMode"`;
+  // Every child joins a.id = child.assetId. Apply the id set once, directly
+  // on the child, while retaining both owner and mode predicates. A pg array
+  // lets the planner see the batch size instead of guessing a JSON row count.
+  const changed = (key: Prisma.Sql) =>
+    ids ? Prisma.sql`AND ${key} = ANY(${ids}::text[])` : Prisma.empty;
+  const assetScope = scopeFor('a');
+  const scoped = Prisma.sql`${assetScope} ${changed(Prisma.sql`a.id`)}`;
+  const relationScope = Prisma.sql`${assetScope} AND ${scopeFor('c')} ${changed(Prisma.sql`c."assetId"`)}`;
+  const metadataScope = Prisma.sql`${assetScope} AND ${scopeFor('m')} ${changed(Prisma.sql`m."assetId"`)}`;
   const needs = (...tables: string[]) =>
     !update || tables.some((table) => update.tables.has(table));
   const assets = update
