@@ -702,7 +702,7 @@ export function SekerEaglePage({
   ]);
   const grid = useLibraryGridAssets(workspaceCache, assetsQuery.data?.pages, libraryView);
   const { loadedAssets, operationRevision } = grid;
-  const { photoStacks, photoStacksByCover, photoStacksByAsset } = usePhotoStackGrid(
+  const { photoStacksByCover, photoStacksByAsset } = usePhotoStackGrid(
     workspaceCache,
     assetsQuery.data?.pages,
     grid,
@@ -713,11 +713,19 @@ export function SekerEaglePage({
       photoView === 'timeline' &&
       libraryView !== 'TRASH' &&
       !expandPhotoStacks
-        ? collapseLivePhotoComponents(collapsePhotoStacks(loadedAssets, photoStacks), loadedAssets)
+        ? collapseLivePhotoComponents(
+            collapsePhotoStacks(loadedAssets, photoStacksByAsset),
+            loadedAssets,
+          )
         : collapseLivePhotoComponents(loadedAssets),
-    [loadedAssets, photoStacks, libraryMode, photoView, libraryView, expandPhotoStacks],
+    [loadedAssets, photoStacksByAsset, libraryMode, photoView, libraryView, expandPhotoStacks],
   );
-  const assetsById = useMemo(() => new Map(assets.map((item) => [item.id, item])), [assets]);
+  const assetsById = useMemo(() => {
+    if (assets === loadedAssets) return grid.loadedAssetsById;
+    const visible = new Map<string, EagleAssetListItem>();
+    for (const item of assets) visible.set(item.id, item);
+    return visible;
+  }, [assets, loadedAssets, grid.loadedAssetsById]);
   const libraryCount = useEagleLibraryCount(queryKeys, privateVisible, privacyRulesRevision, true);
   useEffect(() => {
     if (

@@ -128,8 +128,7 @@ export function getEagleLivePhotoContentUrl(asset: EagleAssetListItem): string |
     : null;
 }
 export function collapseLivePhotoComponents(assets: EagleAssetListItem[], sources = assets) {
-  const videos = new Set(
-    sources.flatMap((asset) => (asset.livePhotoMotion ? [asset.livePhotoMotion.assetId] : [])),
-  );
-  return assets.filter((asset) => !videos.has(asset.id));
+  const videos = new Set<string>();
+  for (const asset of sources) if (asset.livePhotoMotion) videos.add(asset.livePhotoMotion.assetId);
+  return videos.size ? assets.filter((asset) => !videos.has(asset.id)) : assets;
 }

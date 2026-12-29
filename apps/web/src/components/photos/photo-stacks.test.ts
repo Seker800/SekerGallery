@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { collapsePhotoStacks } from './photo-stacks';
+import { collapsePhotoStacks, indexPhotoStacks } from './photo-stacks';
 import type { EagleAssetListItem, EaglePhotoStack } from '../../lib/eagle-api';
 const asset = (id: string) => ({ id }) as EagleAssetListItem;
 describe('photo stacks', () => {
@@ -12,9 +12,10 @@ describe('photo stacks', () => {
       cover,
     } as EaglePhotoStack;
     expect(
-      collapsePhotoStacks([asset('one'), asset('other'), asset('two')], [stack]).map(
-        (row) => row.id,
-      ),
+      collapsePhotoStacks(
+        [asset('one'), asset('other'), asset('two')],
+        indexPhotoStacks([stack]),
+      ).map((row) => row.id),
     ).toEqual(['best', 'other']);
   });
   it('never hides an unrelated photo or invents a stack for a single visible member', () => {
@@ -22,7 +23,7 @@ describe('photo stacks', () => {
     expect(
       collapsePhotoStacks(
         [only, asset('other')],
-        [{ id: 'group', assetIds: ['one'], cover: only } as EaglePhotoStack],
+        indexPhotoStacks([{ id: 'group', assetIds: ['one'], cover: only } as EaglePhotoStack]),
       ).map((row) => row.id),
     ).toEqual(['one', 'other']);
   });
@@ -36,7 +37,14 @@ it('keeps a group at its timeline anchor when the selected cover changes', () =>
     cover,
     timelineAt: '2020-05-02T00:00:00Z',
   } as EaglePhotoStack;
-  const [displayed] = collapsePhotoStacks([asset('source')], [stack]);
+  const [displayed] = collapsePhotoStacks([asset('source')], indexPhotoStacks([stack]));
   expect(displayed.chronologicalAt).toBe(stack.timelineAt);
   expect(cover.chronologicalAt).toBe('2020-05-01T00:00:00Z');
+});
+
+it('reuses an ungrouped window and keeps asset and group identities separate', () => {
+  const items = [asset('one'), asset('group'), asset('two')];
+  expect(collapsePhotoStacks(items, indexPhotoStacks([]))).toBe(items);
+  const stack = { id: 'group', assetIds: ['one', 'two'], cover: items[2] } as EaglePhotoStack;
+  expect(collapsePhotoStacks(items, indexPhotoStacks([stack]))).toEqual([items[2], items[1]]);
 });

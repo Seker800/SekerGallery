@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { indexPhotoStacks } from './photo-stacks';
 import type { EaglePhotoStack } from '../../lib/eagle-api';
 import type { NormalizedEagleAssetPage } from '../eagle/eagle-asset-entity-store';
 import type { getEagleWorkspaceCache } from '../eagle/eagle-workspace-cache';
@@ -36,7 +37,7 @@ export function usePhotoStackGrid(
       const assetIds = stack.assetIds.filter((id) => workspaceCache.operations.visible(id, false));
       if (assetIds.length < 2) return [];
       const cover = workspaceCache.operations.visible(stack.cover.id, false)
-        ? stack.cover
+        ? (assetStore.get(stack.cover.id) ?? stack.cover)
         : assetStore.getMany(assetIds)[0];
       return cover ? [{ ...stack, assetIds, cover }] : [];
     });
@@ -45,10 +46,6 @@ export function usePhotoStackGrid(
     () => new Map(photoStacks.map((stack) => [stack.cover.id, stack])),
     [photoStacks],
   );
-  const photoStacksByAsset = useMemo(() => {
-    const map = new Map<string, (typeof photoStacks)[number]>();
-    for (const stack of photoStacks) for (const id of stack.assetIds) map.set(id, stack);
-    return map;
-  }, [photoStacks]);
+  const photoStacksByAsset = useMemo(() => indexPhotoStacks(photoStacks), [photoStacks]);
   return { photoStacks, photoStacksByCover, photoStacksByAsset };
 }
