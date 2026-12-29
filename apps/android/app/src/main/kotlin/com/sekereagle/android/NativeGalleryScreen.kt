@@ -757,21 +757,35 @@ internal fun NativeLibrary(
                 }
             }
         if (state.selecting) NativeSelectionControls(state, model, Modifier.fillMaxSize())
-        if (!state.selecting && state.message != null)
-            Surface(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 82.dp).clickable {
-                    model.dismissMessage()
-                },
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xEE29292C),
-            ) {
-                Text(state.message, Modifier.padding(14.dp))
-            }
+        NativeLibraryFeedback(state.selecting, state.message, model)
         menu?.let { activeMenu ->
             NativeGalleryMenu(activeMenu, state, model, chooseUpload, openNative) {
                 menu = null
             }
         }
+    }
+}
+
+@Composable
+private fun BoxScope.NativeLibraryFeedback(
+    selecting: Boolean,
+    message: String?,
+    model: NativeGalleryViewModel,
+) {
+    val notice by model.operationNotice.collectAsStateWithLifecycle()
+    // Selection errors keep their explicit recovery action in the toolbar.
+    if (selecting && message != null) return
+    val text = message ?: notice ?: return
+    val position = if (selecting) Modifier.align(Alignment.TopCenter).padding(top = 82.dp)
+        else Modifier.align(Alignment.BottomCenter).padding(bottom = 82.dp)
+    Surface(
+        position.testTag("gallery-feedback").clickable {
+            if (message != null) model.dismissMessage() else model.dismissNotice()
+        },
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xEE29292C),
+    ) {
+        Text(text, Modifier.padding(14.dp))
     }
 }
 

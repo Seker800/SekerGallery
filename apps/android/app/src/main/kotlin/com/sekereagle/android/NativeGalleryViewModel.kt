@@ -131,6 +131,27 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
     private val settings = BackupSettings(application)
     private val mutable = MutableStateFlow(GalleryState())
     val state = mutable.asStateFlow()
+    // Short-lived feedback never becomes a selection error or retained library state.
+    private val notice = MutableStateFlow<String?>(null)
+    val operationNotice = notice.asStateFlow()
+    private var noticeJob: Job? = null
+
+    private fun showNotice(text: String, durationMs: Long = 2_200, delayMs: Long = 0): Job {
+        dismissNotice()
+        return viewModelScope.launch {
+            kotlinx.coroutines.delay(delayMs)
+            notice.value = text
+            kotlinx.coroutines.delay(durationMs)
+            notice.value = null
+        }.also { noticeJob = it }
+    }
+
+    fun dismissNotice() {
+        noticeJob?.cancel()
+        noticeJob = null
+        notice.value = null
+    }
+
     private val retained = MutableStateFlow<Map<GalleryMode, GalleryState>>(emptyMap())
     val retainedLibraries = retained.asStateFlow()
     private val staleLibraries = mutableSetOf<GalleryMode>()
@@ -149,6 +170,7 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
         )
 
     private fun clearLibraries() {
+        dismissNotice()
         cancelOptions()
         prefetchCancellation?.cancel()
         prefetchJob?.cancel()
@@ -241,7 +263,7 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
         val connection = session ?: return
         val identity = state.value.identity ?: return
         runCatching { transfers.enqueue(connection, identity, target.second, uris) }
-            .onSuccess { mutable.value = state.value.copy(message = "已加入传输列表，可继续浏览") }
+            .onSuccess { showNotice("已加入传输列表，可继续浏览") }
             .onFailure { mutable.value = state.value.copy(message = it.message ?: "未能加入传输列表，请重试") }
     }
 
@@ -442,6 +464,7 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
         val current = state.value
         val identity = current.identity ?: return
         if (current.busy || mode == current.mode) return
+        dismissNotice()
         if (transferRefreshPending || (current.loading && current.loaded))
             staleLibraries.add(current.mode)
         transferRefreshPending = false
@@ -1426,11 +1449,7 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch {
             try {
                 val operationId = repo.setFavoriteAssets(snapshot.mode, ids, target)
-                mutable.value =
-                    state.value.copy(
-                        busy = operationId != null,
-                        message = if (operationId != null) "收藏已提交，正在后台应用" else null,
-                    )
+                mutable.value = state.value.copy(busy = operationId != null)
                 if (operationId == null) {
                     favoriteBatchPending = false
                     refresh()
@@ -1726,7 +1745,6 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
                             selected = emptySet(),
                             transfersOpen = true,
                             items = state.value.items.filterNot { it.id in sentIds },
-                            message = "已加入后台发送队列，可在传输列表查看结果。",
                         )
                     watchOperation(snapshot.mode, accepted)
                 } catch (reason: CancellationException) {
@@ -1781,9 +1799,9 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
                                     }
                                 else -> state.value.items
                             },
-                        message = "已提交，正在后台应用",
                     )
                 if (operationId == null) {
+                    showNotice("已完成，共 ${assets.size} 项")
                     refresh()
                 } else {
                     watchOperation(candidate, operationId)
@@ -1822,8 +1840,13 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
         val job =
             viewModelScope.launch {
                 try {
-                    val result =
-                        withContext(Dispatchers.IO) { repo.assetOperations.await(mode, operationId) }
+                    // Fast commands should not flash an intermediate progress message.
+                    val progress = showNotice("已提交，正在后台应用", durationMs = 3_000, delayMs = 500)
+                    val result = try {
+                        repo.assetOperations.await(mode, operationId)
+                    } finally {
+                        if (noticeJob === progress) dismissNotice()
+                    }
                     if (repository !== repo) return@launch
                     if (result == null) {
                         mutable.value = state.value.copy(busy = false)
@@ -1847,17 +1870,14 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
                     } else {
                         mutable.value = state.value.copy(busy = false)
                         staleLibraries.add(mode)
+                        return@launch
                     }
-                    val message =
-                        if (failed) "操作已结束，其中 ${result.failed} 项失败，请刷新核对"
-                        else if (result.cancelled > 0) "已取消 ${result.cancelled} 项"
-                        else "已完成，共 ${result.total} 项"
-                    mutable.value = state.value.copy(message = message)
-                    if (!failed && result.cancelled == 0) {
-                        viewModelScope.launch {
-                            kotlinx.coroutines.delay(2200)
-                            if (repository === repo && state.value.message === message) dismissMessage()
-                        }
+                    when {
+                        failed -> mutable.value = state.value.copy(
+                            message = "操作已结束，其中 ${result.failed} 项失败，请刷新核对"
+                        )
+                        result.cancelled > 0 -> showNotice("已取消 ${result.cancelled} 项")
+                        else -> showNotice("已完成，共 ${result.total} 项")
                     }
                 } catch (reason: CancellationException) {
                     throw reason

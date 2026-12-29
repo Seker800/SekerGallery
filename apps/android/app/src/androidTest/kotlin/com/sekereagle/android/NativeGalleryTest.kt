@@ -434,6 +434,32 @@ class NativeGalleryTest {
     }
 
     @Test
+    fun selectionFeedbackFloatsWithoutAddingErrorControlsAndExpires() {
+        login()
+        val id = firstAsset()
+        val model =
+            androidx.lifecycle.ViewModelProvider(compose.activity)[NativeGalleryViewModel::class.java]
+        compose.onNodeWithTag("asset:$id").performTouchInput { longClick() }
+        val count = compose.onNodeWithTag("native-selection-count")
+        val before = count.fetchSemanticsNode().boundsInRoot
+        val original = model.state.value.items.first { it.id == id }.favorite
+        repeat(2) {
+            compose.runOnIdle { model.toggleSelectedFavorite() }
+            compose.waitUntil(15_000) {
+                !model.state.value.busy && model.operationNotice.value?.contains("已完成") == true
+            }
+            compose.onNodeWithTag("gallery-feedback").assertIsDisplayed()
+            compose.onNodeWithText("刷新并退出选择").assertDoesNotExist()
+            assertEquals(before, count.fetchSemanticsNode().boundsInRoot)
+            assertEquals(setOf(id), model.state.value.selected)
+            if (it == 0) compose.onNodeWithTag("gallery-feedback").performClick()
+            compose.waitUntil(5_000) { model.operationNotice.value == null }
+            compose.onNodeWithTag("gallery-feedback").assertDoesNotExist()
+        }
+        assertEquals(original, model.state.value.items.first { it.id == id }.favorite)
+    }
+
+    @Test
     fun favoriteUsesManualTagAndKeepsViewerOpen() {
         login()
         val id = firstAsset()
@@ -466,7 +492,8 @@ class NativeGalleryTest {
         val confirmedEpoch = currentModel().state.value.reloadEpoch
         back()
         assertEquals(confirmedEpoch, currentModel().state.value.reloadEpoch)
-        compose.waitUntil(5_000) { currentModel().state.value.message == null }
+        compose.waitUntil(5_000) { currentModel().operationNotice.value == null }
+        assertNull(currentModel().state.value.message)
         assertFalse(currentModel().state.value.selecting)
         assertTrue(currentModel().state.value.selected.isEmpty())
     }
