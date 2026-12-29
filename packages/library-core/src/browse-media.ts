@@ -12,19 +12,26 @@ interface BrowseAsset<R extends BrowseRendition> {
   mimeType: string;
   renditions: readonly R[];
 }
-export function selectRenditionForWidth<R extends BrowseRendition>(
+export function currentBrowseRenditions<R extends BrowseRendition>(
   renditions: readonly R[],
   mediaRevision: number,
   kind: string,
-  targetWidth: number,
-): R | undefined {
-  const candidates = renditions.filter(
+): R[] {
+  return renditions.filter(
     (row) =>
       row.kind === kind &&
       row.revision === mediaRevision &&
       row.variant !== 'edit' &&
       (!row.mimeType || row.mimeType.startsWith('image/')),
   );
+}
+export function selectRenditionForWidth<R extends BrowseRendition>(
+  renditions: readonly R[],
+  mediaRevision: number,
+  kind: string,
+  targetWidth: number,
+): R | undefined {
+  const candidates = currentBrowseRenditions(renditions, mediaRevision, kind);
   const known = candidates
     .filter((row) => (row.width ?? 0) > 0)
     .sort((left, right) => left.width! - right.width!);

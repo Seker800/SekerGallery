@@ -387,19 +387,13 @@ it('viewer placeholders acquire only a cached current-version blob and release i
     .spyOn(service, 'acquireCached')
     .mockReturnValue({ url: 'blob:viewer-thumb', release });
   const load = vi.spyOn(service, 'load');
-  const view = render(
-    <CachedEagleAssetThumbnail asset={imageAsset} loadService={service} displayWidth={240} />,
-  );
+  const view = render(<CachedEagleAssetThumbnail asset={imageAsset} loadService={service} />);
   expect(view.container.querySelector('img')).toHaveAttribute('src', 'blob:viewer-thumb');
   expect(acquire).toHaveBeenCalledWith(expect.stringContaining('image-1:1:'));
   expect(load).not.toHaveBeenCalled();
   acquire.mockReturnValue(null);
   view.rerender(
-    <CachedEagleAssetThumbnail
-      asset={{ ...imageAsset, mediaRevision: 2 }}
-      loadService={service}
-      displayWidth={240}
-    />,
+    <CachedEagleAssetThumbnail asset={{ ...imageAsset, mediaRevision: 2 }} loadService={service} />,
   );
   expect(view.container.querySelector('img')).toBeNull();
   expect(release).toHaveBeenCalledOnce();
@@ -454,4 +448,31 @@ it('renders the same asset in multiple review groups without replacing or cancel
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   }
+});
+
+it('can reuse a different cached grid width without considering stale, edit or motion versions', () => {
+  const service = new ThumbnailLoadService();
+  const base = imageAsset.renditions[0]!;
+  const asset = {
+    ...imageAsset,
+    renditions: [
+      { ...base, id: 'stale', revision: 0 },
+      { ...base, id: 'edited', variant: 'edit' },
+      { ...base, id: 'motion', mimeType: 'video/mp4' },
+      { ...base, id: 'small', width: 256 },
+      { ...base, id: 'actual', width: 512 },
+    ],
+  };
+  const release = vi.fn();
+  const acquire = vi
+    .spyOn(service, 'acquireCached')
+    .mockImplementation((key) =>
+      key.endsWith('/small') ? null : { url: 'blob:current', release },
+    );
+  const view = render(<CachedEagleAssetThumbnail asset={asset} loadService={service} />);
+  expect(view.container.querySelector('img')).toHaveAttribute('src', 'blob:current');
+  expect(acquire).toHaveBeenCalledWith(expect.stringMatching(/\/actual$/));
+  expect(acquire.mock.calls.flat().join(' ')).not.toMatch(/stale|edited|motion/);
+  view.unmount();
+  expect(release).toHaveBeenCalledOnce();
 });

@@ -1,3 +1,4 @@
+import { selectRenditionForWidth } from '@sekereagle/library-core';
 import { createEagleQueryKeys } from '../eagle/eagle-query-keys';
 import { memo, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -167,14 +168,8 @@ function RemoteThumbnail({ id }: { id: string }) {
 }
 
 function ThumbnailImage({ asset }: { asset?: EagleAssetListItem }) {
-  const thumbnail = asset?.renditions
-    .filter(
-      (row) =>
-        row.kind === 'THUMBNAIL' &&
-        row.revision === asset.mediaRevision &&
-        (!row.mimeType || row.mimeType.startsWith('image/')),
-    )
-    .sort((a, b) => (a.width ?? Infinity) - (b.width ?? Infinity))[0];
+  const thumbnail =
+    asset && selectRenditionForWidth(asset.renditions, asset.mediaRevision, 'THUMBNAIL', 1);
   const src =
     asset && thumbnail
       ? getEagleRenditionContentUrl(asset.id, thumbnail.id, thumbnail.kind, 'PHOTO')

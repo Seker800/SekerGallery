@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { EagleAssetListItem, EaglePhotoStack } from '../../lib/eagle-api';
+import { getEagleWorkspaceCache } from '../eagle/eagle-workspace-cache';
 import { PhotoStackLightbox } from './PhotoStackLightbox';
 const { fetchAsset, changeGroup } = vi.hoisted(() => ({
   fetchAsset: vi.fn(),
@@ -213,4 +214,30 @@ it('opens the clicked member with direct cover controls and no detail reads for 
   expect(screen.getByRole('button', { name: '当前主图' })).toBeDisabled();
   expect(fetchAsset).not.toHaveBeenCalled();
   expect(changeGroup).toHaveBeenCalledWith('stack', { bestAssetId: 'b' });
+});
+
+it('uses only a cached matching frame while opening the group and drops it on member change', async () => {
+  const client = new QueryClient();
+  const service = getEagleWorkspaceCache(client, 'owner', 'PHOTO').thumbnails;
+  const release = vi.fn();
+  const acquire = vi
+    .spyOn(service, 'acquireCached')
+    .mockImplementation((key) =>
+      key.startsWith('a:1:') ? { url: 'blob:group-cover', release } : null,
+    );
+  const load = vi.spyOn(service, 'load');
+  const view = render(
+    <QueryClientProvider client={client}>
+      <PhotoStackLightbox stack={stack} onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect(view.container.querySelector('img[src="blob:group-cover"]')).toBeInTheDocument();
+  expect(acquire).toHaveBeenCalledWith(expect.stringContaining('a:1:'));
+  fireEvent.click(screen.getByRole('button', { name: '查看第 2 张照片' }));
+  expect(view.container.querySelector('img[src="blob:group-cover"]')).toBeNull();
+  await screen.findByRole('dialog', { name: 'Second' });
+  expect(release).toHaveBeenCalledOnce();
+  expect(load).not.toHaveBeenCalled();
+  view.unmount();
+  client.clear();
 });

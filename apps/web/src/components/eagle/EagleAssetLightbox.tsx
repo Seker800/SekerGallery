@@ -22,6 +22,7 @@ interface EagleAssetLightboxProps {
   asset: EagleAssetListItem;
   localVideoSrc?: string;
   loading?: boolean;
+  loadingPlaceholder?: ReactNode;
   loadError?: string;
   onRetry?: () => void;
   actions?: ReactNode;
@@ -42,6 +43,7 @@ export function EagleAssetLightbox({
   actions,
   collection,
   loading = false,
+  loadingPlaceholder,
   loadError,
   onRetry,
   descriptor,
@@ -71,6 +73,7 @@ export function EagleAssetLightbox({
         highResolutionSrc={getEagleViewerHighResolutionUrl(asset)}
         subtitle={eagleViewerMetadata(asset)}
         loading={loading}
+        loadingPlaceholder={loadingPlaceholder}
         error={loadError}
         onRetry={onRetry}
         onClose={onClose}

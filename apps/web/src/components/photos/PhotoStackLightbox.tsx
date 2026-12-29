@@ -25,6 +25,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
 import type { EaglePhotoStack, EagleAssetListItem } from '../../lib/eagle-api';
 import { updatePhotoGroup } from '../../lib/photo-management-api';
+import { CachedEagleAssetThumbnail } from '../eagle/EagleAssetThumbnail';
 import { EagleAssetLightbox } from '../eagle/EagleAssetLightbox';
 import { t } from '../../i18n';
 
@@ -55,7 +56,7 @@ export function PhotoStackLightbox({
   const [assetId, setAssetId] = useState(initialAssetId ?? stack.bestAssetId);
   const [pending, setPending] = useState(false);
   const [coverOperation, setCoverOperation] = useState<string>();
-  const operations = getEagleWorkspaceCache(client, ownerId, 'PHOTO').operations;
+  const { operations, thumbnails } = getEagleWorkspaceCache(client, ownerId, 'PHOTO');
   const coverStatus = useSyncExternalStore(operations.subscribe, () => {
     const row = coverOperation ? operations.get(coverOperation) : undefined;
     if (row?.pending) return 'pending';
@@ -116,6 +117,11 @@ export function PhotoStackLightbox({
     <EagleAssetLightbox
       asset={displayed ?? stack.cover}
       loading={!displayed}
+      loadingPlaceholder={
+        displayed ? (
+          <CachedEagleAssetThumbnail asset={displayed} loadService={thumbnails} />
+        ) : undefined
+      }
       loadError={loaded ? undefined : asset.error?.message}
       onRetry={() => void asset.refetch()}
       descriptor={pyramid.data}

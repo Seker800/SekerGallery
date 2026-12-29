@@ -1,4 +1,8 @@
-import { isCameraVideoMime, selectRenditionForWidth } from '@sekereagle/library-core';
+import {
+  currentBrowseRenditions,
+  isCameraVideoMime,
+  selectRenditionForWidth,
+} from '@sekereagle/library-core';
 import { getEagleVideoContentUrl } from './eagle-media-sources';
 import { getEagleRenditionContentUrl } from '../../lib/eagle-api';
 import { canUseThumbnailMemoryCache } from '../../lib/media-resolver';
@@ -56,28 +60,27 @@ export function getEagleAssetThumbnailUrls(
 export function CachedEagleAssetThumbnail({
   asset,
   loadService,
-  displayWidth,
 }: {
   asset: EagleAssetListItem;
   loadService: ThumbnailLoadService;
-  displayWidth: number;
 }) {
   const identity = `${asset.id}:${asset.mediaRevision}`;
   const [cached, setCached] = useState<{ identity: string; url: string } | null>(null);
   useLayoutEffect(() => {
-    const candidates = getEagleAssetThumbnailUrls(
-      asset,
-      Math.ceil(displayWidth * (globalThis.devicePixelRatio || 1)),
-    );
-    const loaded = candidates
-      .map((url) => `${identity}:${url}`)
-      .reduce<LoadedThumbnail | null>(
-        (current, key) => current ?? loadService.acquireCached(key),
-        null,
-      );
+    // A masonry column can straddle a rendition threshold as the viewport
+    // changes. Try every authorized size, without starting a thumbnail load.
+    let loaded: LoadedThumbnail | null = null;
+    for (const kind of RENDITION_PRIORITY) {
+      for (const row of currentBrowseRenditions(asset.renditions, asset.mediaRevision, kind)) {
+        const url = getEagleRenditionContentUrl(asset.id, row.id, row.kind, asset.libraryMode);
+        loaded = loadService.acquireCached(`${identity}:${url}`);
+        if (loaded) break;
+      }
+      if (loaded) break;
+    }
     setCached(loaded ? { identity, url: loaded.url } : null);
     return () => loaded?.release();
-  }, [asset, identity, displayWidth, loadService]);
+  }, [asset, identity, loadService]);
   return cached?.identity === identity ? <img src={cached.url} alt="" /> : null;
 }
 

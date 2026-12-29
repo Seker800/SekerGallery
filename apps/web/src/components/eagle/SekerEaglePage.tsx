@@ -3550,7 +3550,6 @@ export function SekerEaglePage({
               <CachedEagleAssetThumbnail
                 asset={previewImageAsset}
                 loadService={thumbnailLoadService}
-                displayWidth={thumbnailSize}
               />
             ) : undefined
           }
