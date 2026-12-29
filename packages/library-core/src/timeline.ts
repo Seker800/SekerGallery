@@ -21,12 +21,17 @@ export function isValidTimeZone(timeZone: string): boolean {
 function dayFormatter(timeZone: string) {
   let formatter = dayFormatters.get(timeZone);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    });
+    // Constructing the formatter also validates the time zone. Only cache successes.
+    try {
+      formatter = new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+    } catch {
+      return undefined;
+    }
     dayFormatters.set(timeZone, formatter);
   }
   return formatter;
@@ -52,8 +57,10 @@ function offsetFormatter(timeZone: string) {
 
 export function localDayKey(value: Date | string | number, timeZone: string): string | undefined {
   const date = value instanceof Date ? value : new Date(value);
-  if (!Number.isFinite(date.getTime()) || !isValidTimeZone(timeZone)) return undefined;
-  const parts = dayFormatter(timeZone).formatToParts(date);
+  if (!Number.isFinite(date.getTime())) return undefined;
+  const formatter = dayFormatter(timeZone);
+  if (!formatter) return undefined;
+  const parts = formatter.formatToParts(date);
   const year = parts.find((part) => part.type === 'year')?.value;
   const month = parts.find((part) => part.type === 'month')?.value;
   const day = parts.find((part) => part.type === 'day')?.value;

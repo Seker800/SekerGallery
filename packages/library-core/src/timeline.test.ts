@@ -53,3 +53,26 @@ test('timezone helpers fail closed', () => {
   assert.equal(isValidTimeZone('not/a/zone'), false);
   assert.equal(typeof currentTimeZone(), 'string');
 });
+
+test('a batch of dates reuses one formatter per zone across DST and invalid inputs', () => {
+  const Original = Intl.DateTimeFormat;
+  let constructions = 0;
+  Intl.DateTimeFormat = new Proxy(Original, {
+    construct(target, args) {
+      constructions++;
+      return Reflect.construct(target, args);
+    },
+  });
+  try {
+    for (let i = 0; i < 100; i++) {
+      assert.equal(localDayKey('2026-03-09T06:30:00Z', 'America/Los_Angeles'), '2026-03-08');
+      assert.equal(localDayKey('2026-03-09T07:30:00Z', 'America/Los_Angeles'), '2026-03-09');
+      assert.equal(localDayKey('2026-03-09T06:30:00Z', 'Asia/Tokyo'), '2026-03-09');
+    }
+    assert.ok(constructions <= 2, `created ${constructions} formatters`);
+    assert.equal(localDayKey(0, 'invalid/zone'), undefined);
+    assert.equal(localDayKey(0, 'America/Los_Angeles'), '1969-12-31');
+  } finally {
+    Intl.DateTimeFormat = Original;
+  }
+});
