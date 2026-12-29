@@ -19,6 +19,7 @@ class NativeFavoriteRepositoryTest {
         @Volatile var exists = true
         @Volatile var privateTag = false
         @Volatile var conflict = false
+        @Volatile var queued = false
         val thread =
             Thread {
                     try {
@@ -53,6 +54,8 @@ class NativeFavoriteRepositoryTest {
                             val status = if (creating && conflict) 409 else 200
                             val payload =
                                 when {
+                                    path.endsWith("/operations?publicOnly=true") && queued ->
+                                        """[{"id":"op","kind":"METADATA_COMMAND","state":"QUEUED","queued":1}]"""
                                     path.endsWith("/operations?publicOnly=true") ->
                                         """[{"id":"op","kind":"METADATA_COMMAND","state":"COMPLETED"}]"""
                                     creating -> {
@@ -107,6 +110,9 @@ class NativeFavoriteRepositoryTest {
             assertEquals(listOf("/api/photos/operations?publicOnly=true"), fixture.reads)
             assertEquals(GalleryMode.entries.toSet(), operations.list().map { it.mode }.toSet())
             assertEquals(3, fixture.reads.size)
+            fixture.queued = true
+            assertNull(operations.await(GalleryMode.PHOTO, "op", timeoutMs = 0))
+            assertEquals(4, fixture.reads.size)
         }
     }
 

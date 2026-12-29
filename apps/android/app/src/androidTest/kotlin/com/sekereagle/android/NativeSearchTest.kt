@@ -592,7 +592,7 @@ class NativeSearchTest {
             main { model.search("flower", NativeFilters(tags = setOf("tag1"))) }
             await { !model.state.value.loading }
             main { model.openSearch() }
-            compose.onNodeWithText("智能文件夹").assertIsDisplayed().performClick()
+            compose.onNodeWithText("智能文件夹").performScrollTo().assertIsDisplayed().performClick()
             await { !model.state.value.optionsLoading }
             compose.onNodeWithText("收藏 / 旅行").performClick()
             compose.onNodeWithTag("filter-submit").assertIsDisplayed().performClick()

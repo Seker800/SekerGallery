@@ -86,13 +86,18 @@ internal class NativeAssetOperations(private val session: NativeSession) {
         id: String,
         timeoutMs: Long = 180_000,
     ): NativeAssetOperation? {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
+        // Short edits often finish just after acceptance. Check promptly, then
+        // back off for long jobs instead of polling the whole queue every second.
+        val started = android.os.SystemClock.elapsedRealtime()
+        var interval = 200L
+        while (true) {
             val current = list(mode).firstOrNull { it.id == id }
             if (current != null && !current.pending) return current
-            delay(1_000)
+            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+            if (elapsed >= timeoutMs) return null
+            delay(minOf(interval, timeoutMs - elapsed))
+            interval = minOf(2_000L, interval * 2)
         }
-        return list(mode).firstOrNull { it.id == id && !it.pending }
     }
 
     private fun parse(row: JSONObject, mode: GalleryMode) =

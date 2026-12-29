@@ -461,7 +461,10 @@ class NativeGalleryTest {
         )
         compose.onNodeWithTag("native-viewer").assertExists()
         capture("native-viewer-favorite-glass.png")
+        val confirmedEpoch = currentModel().state.value.reloadEpoch
         back()
+        assertEquals(confirmedEpoch, currentModel().state.value.reloadEpoch)
+        compose.waitUntil(5_000) { currentModel().state.value.message == null }
         assertFalse(currentModel().state.value.selecting)
         assertTrue(currentModel().state.value.selected.isEmpty())
     }

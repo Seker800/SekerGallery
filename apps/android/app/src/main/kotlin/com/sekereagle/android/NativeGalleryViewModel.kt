@@ -623,7 +623,9 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
     private fun refreshWindow(deep: Boolean, fromOperation: Boolean = false) {
         val snapshot = state.value
         val repo = repository ?: return
-        if ((snapshot.busy && !fromOperation) || snapshot.loading) return
+        // A read started before the write cannot confirm the result. Supersede it
+        // on receipt, even if scrolling began another page request in the meantime.
+        if (!fromOperation && (snapshot.busy || snapshot.loading)) return
         val cancellation = beginPageRead()
         val request = ++generation
         transferRefreshPending = false
@@ -698,6 +700,11 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
                     merged = refreshed.items
                     nextCursor = refreshed.cursor
                 }
+                // A confirmed refresh already read this mode. Invalidate the options
+                // once here so returning from the viewer does not repeat the list read.
+                if (fromOperation && staleLibraries.remove(snapshot.mode)) {
+                    mutable.value = state.value.copy(options = NativeOptions(), optionStatus = emptyMap())
+                }
                 val selected = state.value.selected
                 mutable.value =
                     state.value.copy(
@@ -730,6 +737,7 @@ class NativeGalleryViewModel(application: Application) : AndroidViewModel(applic
                                 loading = false,
                                 refreshing = false,
                                 error = e.message ?: "刷新失败，请重试",
+                                busy = if (fromOperation) false else state.value.busy,
                                 readRetry = NativeReadRetry.Refresh,
                             )
                 }
