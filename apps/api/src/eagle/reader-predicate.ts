@@ -15,6 +15,7 @@ const object = (value: unknown): MemoryAsset => {
 };
 const not = (value: Truth): Truth => (value === null ? null : !value);
 function combine(checks: Check[], any = false): Check {
+  if (checks.length === 1) return checks[0]!;
   return (row) => {
     let unknown = false;
     for (const check of checks) {
@@ -46,7 +47,36 @@ function like(pattern: string, insensitive: boolean): RegExp {
   }
   return new RegExp(source + '$', insensitive ? 'iu' : 'u');
 }
+function textMatcher(op: string, operand: string, insensitive: boolean) {
+  // Only literal patterns may bypass the LIKE parser. Keep its escapes and
+  // single-code-point wildcard semantics for all other operands.
+  if (!/[%_\\]/u.test(operand) && !/\p{Surrogate}/u.test(operand)) {
+    if (insensitive && uncertainCase(operand)) throw unsupported();
+    const needle = insensitive ? operand.toLowerCase() : operand;
+    return (value: string) => {
+      const text = insensitive ? value.toLowerCase() : value;
+      switch (op) {
+        case 'contains':
+          return text.includes(needle);
+        case 'startsWith':
+          return text.startsWith(needle);
+        case 'endsWith':
+          return text.endsWith(needle);
+        default:
+          return text === needle;
+      }
+    };
+  }
+  const pattern =
+    op === 'equals'
+      ? operand
+      : `${op === 'startsWith' ? '' : '%'}${operand}${op === 'endsWith' ? '' : '%'}`;
+  const regex = like(pattern, insensitive);
+  return (value: string) => regex.test(value);
+}
+// Skip the replacement and two case conversions for ordinary ASCII filenames.
 function uncertainCase(value: string) {
+  if (!/[^\p{ASCII}]/u.test(value)) return false;
   const nonAscii = value.replace(/\p{ASCII}/gu, '');
   return nonAscii.toLowerCase() !== nonAscii.toUpperCase();
 }
@@ -85,17 +115,13 @@ function scalar(field: string, value: unknown, inheritedInsensitive = false): Ch
       (op === 'equals' && insensitive)
     ) {
       if (typeof operand !== 'string') throw unsupported();
-      const pattern =
-        op === 'equals'
-          ? operand
-          : `${op === 'startsWith' ? '' : '%'}${operand}${op === 'endsWith' ? '' : '%'}`;
-      const regex = like(pattern, insensitive);
+      const matches = textMatcher(op, operand, insensitive);
       checks.push((row) => {
         const actual = row[field];
         if (actual == null) return null;
         if (typeof actual !== 'string') throw unsupported();
         if (insensitive && uncertainCase(actual)) throw unsupported();
-        return regex.test(actual);
+        return matches(actual);
       });
     } else if (op === 'in' || op === 'notIn') {
       if (!Array.isArray(operand)) throw unsupported();
@@ -206,6 +232,10 @@ export function compileMemorySearchPredicate(
           return (row) => {
             const related = rows(row);
             if (!related.length) return false;
+            if (related.length === 1) {
+              const value = check(related[0]!);
+              return link.many || !negative ? value === true : value;
+            }
             if (link.many || !negative) return related.some((child) => check(child) === true);
             // Matches the SQL adapter's count/bool_and treatment of a missing to-one.
             return combine(related.map((child) => () => check(child)))(row);

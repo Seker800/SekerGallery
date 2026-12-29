@@ -1,4 +1,3 @@
-import type { LibraryMode } from '@prisma/client';
 import type { ResidentSemanticGraph } from './reader-semantic';
 import {
   compileMemorySearchPredicate,
@@ -108,12 +107,11 @@ export class LibraryMemoryIndex {
     return view;
   }
   private predicate(where: AssetSearchWhere, context?: MemorySearchContext) {
-    return compileMemorySearchPredicate(
-      {
-        AND: [{ ownerId: this.ownerId, libraryMode: this.libraryMode as LibraryMode }, where],
-      },
-      context,
-    );
+    // The mandatory scope check is always exact, independent of the caller's
+    // predicate (including OR/NOT). Avoid running two generic scalar filters per row.
+    const match = compileMemorySearchPredicate(where, context);
+    return (row: MemoryAsset) =>
+      row.ownerId === this.ownerId && row.libraryMode === this.libraryMode && match(row);
   }
   page(
     where: AssetSearchWhere,

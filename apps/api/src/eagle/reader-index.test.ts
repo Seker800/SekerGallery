@@ -85,3 +85,18 @@ test('a query snapshot keeps one revision while later publications replace, inse
   assert.deepEqual(index.page({}, 'chronologicalAt', 'desc', 10, 0), ['c', 'a']);
   assert.equal(index.count({ rating: 4 }), 1);
 });
+
+test('all reader paths recheck row ownership and mode before any caller predicate', () => {
+  const index = new LibraryMemoryIndex('owner', 'PHOTO');
+  const foreign = row('foreign');
+  const wrongMode = row('wrongMode');
+  index.replace('1', [row('visible'), foreign, wrongMode]);
+  foreign.ownerId = 'other';
+  wrongMode.libraryMode = 'MATERIAL';
+  const where = { OR: [{ ownerId: 'other' }, { isPrivate: false }] };
+  assert.deepEqual(index.page(where, 'libraryAddedAt', 'asc', 10, 0), ['visible']);
+  assert.equal(index.count(where), 1);
+  const ids: unknown[] = [];
+  index.forEach(where, (entry) => ids.push(entry.id));
+  assert.deepEqual(ids, ['visible']);
+});

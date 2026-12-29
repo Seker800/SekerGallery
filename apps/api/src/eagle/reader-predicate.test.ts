@@ -225,3 +225,35 @@ test('SQL LIKE end anchors do not accept an extra final newline', () => {
     false,
   );
 });
+
+test('literal searches preserve case, punctuation, newlines and wildcard fallbacks', () => {
+  const originalName = 'A.b[1]相册\n🌊.JPG';
+  for (const [filter, expected] of [
+    [{ contains: 'b[1]相册\n🌊' }, true],
+    [{ contains: 'B[1]' }, false],
+    [{ contains: 'B[1]', mode: 'insensitive' }, true],
+    [{ startsWith: 'a.b', mode: 'insensitive' }, true],
+    [{ endsWith: '.jpg', mode: 'insensitive' }, true],
+    [{ contains: 'b%🌊' }, true],
+    [{ contains: 'b%🌊', mode: 'insensitive' }, true],
+    [{ endsWith: '_.JPG' }, true],
+    [{ startsWith: 'b[1]' }, false],
+    [{ endsWith: 'JPG\n' }, false],
+    [{ contains: '' }, true],
+  ] as const) {
+    assert.equal(
+      compileMemorySearchPredicate({ originalName: filter })({ ...asset, originalName }),
+      expected,
+    );
+  }
+});
+
+test('a single related NULL follows SQL unknown under negation while many use EXISTS', () => {
+  const missing = { photoMetadata: { is: { cameraModel: 'camera' } } };
+  const notCamera = compileMemorySearchPredicate({ NOT: missing });
+  assert.equal(notCamera({ ...asset, photoMetadata: { cameraModel: null } }), false);
+  assert.equal(notCamera({ ...asset, photoMetadata: null }), true);
+  const none = compileMemorySearchPredicate({ manualTagLinks: { none: { tagId: 'sea' } } });
+  assert.equal(none({ ...asset, manualTagLinks: [{ tagId: null }] }), true);
+  assert.equal(none({ ...asset, manualTagLinks: [{ tagId: null }, { tagId: 'sea' }] }), false);
+});

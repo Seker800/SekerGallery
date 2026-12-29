@@ -83,6 +83,25 @@ for (const [at, index] of indexes.entries()) {
 const loadAndSortMs = performance.now() - started;
 globalThis.gc?.();
 const cases = {
+  // A miss must inspect the whole public catalog. Match the library search's
+  // name, original filename and manual-tag branches instead of a single field.
+  noSearch: {
+    ownerId: 'synthetic-owner',
+    isPrivate: false,
+    deletedAt: null,
+    AND: [
+      {
+        OR: [
+          { normalizedDisplayName: { contains: 'absent' } },
+          { originalName: { contains: 'Absent', mode: 'insensitive' } },
+          { manualTagLinks: { some: { tag: { normalizedName: { contains: 'absent' } } } } },
+        ],
+      },
+    ],
+  },
+  noDescription: {
+    annotation: { is: { description: { contains: 'missing', mode: 'insensitive' } } },
+  },
   firstPage: { format: 'jpg' },
   noCameraSnapshotMatch: { photoMetadata: { is: { cameraModel: 'nonexistent' } } },
   noCameraMatch: { photoMetadata: { is: { cameraModel: 'nonexistent' } } },
@@ -108,7 +127,11 @@ for (const [name, where] of Object.entries(cases)) {
     if (i >= 10) times.push(performance.now() - begin);
   }
   times.sort((a, b) => a - b);
-  samples[name] = { p95Ms: +times[95].toFixed(2), p99Ms: +times[99].toFixed(2) };
+  samples[name] = {
+    medianMs: +((times[49] + times[50]) / 2).toFixed(3),
+    p95Ms: +times[95].toFixed(2),
+    p99Ms: +times[99].toFixed(2),
+  };
 }
 globalThis.gc?.();
 const rssMiB = process.memoryUsage().rss / 1048576;
