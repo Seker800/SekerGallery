@@ -2,9 +2,8 @@ import { afterEach, expect, it } from 'vitest';
 import {
   getPhotoTimelineMonth,
   getPhotoTimelineDay,
-  createPhotoTimelineDayKeys,
+  createPhotoTimelineSections,
   formatPhotoTimelineDay,
-  createPhotoTimelineSectionKeys,
   formatPhotoTimelineMonth,
 } from './photo-timeline-sections';
 import i18next from 'i18next';
@@ -45,16 +44,16 @@ it('groups a near-midnight capture by the requested local day', () => {
   expect(getPhotoTimelineMonth(asset, 'CAPTURED_AT', 'Asia/Shanghai')).toBe('2024-03');
 });
 it('keeps one stable month key per asset without sorting or fabricating empty months', () => {
-  const keys = createPhotoTimelineSectionKeys(
-    [
-      { ...date, id: 'one' },
-      { ...date, id: 'two' },
-      { ...date, id: 'older', chronologicalAt: '2025-01-01T00:00:00Z' },
-      { id: 'invalid', libraryAddedAt: '', createdAt: '' },
-    ],
+  const keys = createPhotoTimelineSections(
     'CAPTURED_AT',
     'UTC',
-  );
+    'month',
+  )([
+    { ...date, id: 'one' },
+    { ...date, id: 'two' },
+    { ...date, id: 'older', chronologicalAt: '2025-01-01T00:00:00Z' },
+    { id: 'invalid', libraryAddedAt: '', createdAt: '' },
+  ]);
   expect([...keys]).toEqual([
     ['one', '2026-10'],
     ['two', '2026-10'],
@@ -73,14 +72,14 @@ it('groups by import time when sorting by added time', () => {
     ),
   ).toBe('2026-09');
   expect([
-    ...createPhotoTimelineSectionKeys(
-      [
-        { ...captured, id: 'one' },
-        { ...captured, id: 'two', chronologicalAt: '2025-01-01T00:00:00Z' },
-      ],
+    ...createPhotoTimelineSections(
       'ADDED_AT',
       'UTC',
-    ),
+      'month',
+    )([
+      { ...captured, id: 'one' },
+      { ...captured, id: 'two', chronologicalAt: '2025-01-01T00:00:00Z' },
+    ]),
   ]).toEqual([
     ['one', '2026-10'],
     ['two', '2026-10'],
@@ -102,14 +101,14 @@ it('groups mobile dates by day while retaining canonical timestamps and fallback
     ),
   ).toBe('2024-02-29');
   expect(
-    createPhotoTimelineDayKeys(
-      [
-        { ...date, id: 'one' },
-        { ...date, id: 'two', chronologicalAt: '2026-10-18T03:00:00Z' },
-      ],
+    createPhotoTimelineSections(
       'CAPTURED_AT',
       'UTC',
-    ),
+      'day',
+    )([
+      { ...date, id: 'one' },
+      { ...date, id: 'two', chronologicalAt: '2026-10-18T03:00:00Z' },
+    ]),
   ).toEqual(
     new Map([
       ['one', '2026-10-19'],
@@ -117,4 +116,24 @@ it('groups mobile dates by day while retaining canonical timestamps and fallback
     ]),
   );
   expect(formatPhotoTimelineDay('2026-10-21')).toContain('21');
+});
+
+it('only formats appended or replaced entities and does not retain removed ids', () => {
+  let reads = 0;
+  const first = {
+    ...date,
+    id: 'a',
+    get chronologicalAt() {
+      reads++;
+      return '2024-03-01T00:30:00Z';
+    },
+  };
+  const build = createPhotoTimelineSections('CAPTURED_AT', 'UTC', 'day');
+  expect(build([first]).get('a')).toBe('2024-03-01');
+  expect(build([first, { ...date, id: 'b' }]).size).toBe(2);
+  expect(reads).toBe(1);
+  expect([...build([{ ...date, id: 'a' }])]).toEqual([['a', '2026-10-19']]);
+  expect(
+    createPhotoTimelineSections('CAPTURED_AT', 'America/New_York', 'month')([first]).get('a'),
+  ).toBe('2024-02');
 });

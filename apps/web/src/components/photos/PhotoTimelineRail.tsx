@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { IconArrowUp, IconRefresh } from '@tabler/icons-react';
-import { getLocale, t } from '../../i18n';
+import { formatPhotoTimelineMonth } from './photo-timeline-sections';
+import { t } from '../../i18n';
 import type { PhotoTimelineMonth } from '../../lib/photo-management-api';
 import styles from './PhotoTimelineRail.module.css';
 import { buildPhotoTimelineScale } from './photo-timeline-scale';
@@ -37,15 +38,8 @@ export function PhotoTimelineRail({
   const selected = Math.min(hovered ?? current, Math.max(0, months.length - 1));
   const scale = useMemo(() => buildPhotoTimelineScale(months), [months]);
   const position = (index: number) => scale.positions[index];
-  const dateFormat = new Intl.DateTimeFormat(getLocale(), {
-    year: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  });
-  const format = (month: PhotoTimelineMonth) =>
-    dateFormat.format(new Date(`${month.month}-01T00:00:00Z`));
-  const indexAt = (y: number, element: HTMLElement) => {
-    const rect = element.getBoundingClientRect();
+  const format = (month: PhotoTimelineMonth) => formatPhotoTimelineMonth(month.month);
+  const indexAt = (y: number, rect: DOMRect) => {
     const target = Math.max(0, Math.min(100, ((y - rect.top) / Math.max(1, rect.height)) * 100));
     return months.reduce(
       (nearest, _, index) =>
@@ -59,16 +53,30 @@ export function PhotoTimelineRail({
     if (label.top > 6.5 && label.top < 93.5 && label.top - previous >= 7) visible.push(label);
     return visible;
   }, []);
-  const ticks = months
-    .map(({ month, count }, index) => ({
-      month,
-      count,
-      top: position(index),
-      major: index === 0 || !month.startsWith(months[index - 1].month.slice(0, 4)),
-    }))
-    .filter(({ count }) => count > 0);
-  const influenceAt = (top: number) =>
-    hoverPosition === null ? 0 : Math.max(0, 1 - Math.abs(top - hoverPosition) / 8) ** 2;
+  const ticks = useMemo(() => {
+    return months.map(({ month, count }, index) => {
+      if (count <= 0) return null;
+      const top = scale.positions[index];
+      const major = index === 0 || !month.startsWith(months[index - 1].month.slice(0, 4));
+      const influence =
+        hoverPosition === null ? 0 : Math.max(0, 1 - Math.abs(top - hoverPosition) / 8) ** 2;
+      return (
+        <i
+          key={month}
+          className={styles.tick}
+          data-ruler-month={month}
+          data-major={major}
+          style={{
+            top: `${top}%`,
+            width: (major ? 10 : 4) + influence * 16,
+            opacity: 0.45 + influence * 0.55,
+            transform: `scaleY(${1 + influence})`,
+          }}
+          aria-hidden="true"
+        />
+      );
+    });
+  }, [months, scale, hoverPosition]);
   const selectHover = (index: number, top = position(index)) => {
     setHovered(index);
     setHoverPosition(top);
@@ -123,7 +131,7 @@ export function PhotoTimelineRail({
             onPointerMove={(event) => {
               const rect = event.currentTarget.getBoundingClientRect();
               selectHover(
-                indexAt(event.clientY, event.currentTarget),
+                indexAt(event.clientY, rect),
                 Math.max(
                   0,
                   Math.min(100, ((event.clientY - rect.top) / Math.max(1, rect.height)) * 100),
@@ -132,7 +140,7 @@ export function PhotoTimelineRail({
             }}
             onFocus={() => selectHover(current)}
             onClick={(event) => {
-              const index = indexAt(event.clientY, event.currentTarget);
+              const index = indexAt(event.clientY, event.currentTarget.getBoundingClientRect());
               selectHover(index);
               onJump(months[index]);
             }}
@@ -153,24 +161,7 @@ export function PhotoTimelineRail({
               onJump(months[next]);
             }}
           >
-            {ticks.map(({ month, major, top }) => {
-              const influence = influenceAt(top);
-              return (
-                <i
-                  key={month}
-                  className={styles.tick}
-                  data-ruler-month={month}
-                  data-major={major}
-                  style={{
-                    top: `${top}%`,
-                    width: (major ? 10 : 4) + influence * 16,
-                    opacity: 0.45 + influence * 0.55,
-                    transform: `scaleY(${1 + influence})`,
-                  }}
-                  aria-hidden="true"
-                />
-              );
-            })}
+            {ticks}
             {[0, ...(months.length > 1 ? [months.length - 1] : [])].map((index) => (
               <time
                 key={months[index].month}

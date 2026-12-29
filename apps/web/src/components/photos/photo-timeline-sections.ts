@@ -20,29 +20,12 @@ export function getPhotoTimelineDay(
           asset.libraryAddedAt,
           asset.createdAt,
         ];
-  const date = candidates.find((value) => value && Number.isFinite(Date.parse(value)));
-  return date ? localDayKey(date, timeZone) : undefined;
-}
-
-export function createPhotoTimelineSectionKeys(
-  assets: readonly (DatedAsset & { id: string })[],
-  sort: EagleAssetSort = 'CAPTURED_AT',
-  timeZone = currentTimeZone(),
-) {
-  return new Map(
-    assets.flatMap((asset) => {
-      const month = getPhotoTimelineMonth(asset, sort, timeZone);
-      return month ? [[asset.id, month] as const] : [];
-    }),
-  );
-}
-
-export function formatPhotoTimelineMonth(month: string): string {
-  return new Intl.DateTimeFormat(getLocale(), {
-    year: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  }).format(new Date(`${month}-01T00:00:00Z`));
+  for (const value of candidates) {
+    if (!value) continue;
+    const instant = Date.parse(value);
+    if (Number.isFinite(instant)) return localDayKey(instant, timeZone);
+  }
+  return undefined;
 }
 
 export function getPhotoTimelineMonth(
@@ -52,23 +35,46 @@ export function getPhotoTimelineMonth(
 ): string | undefined {
   return getPhotoTimelineDay(asset, sort, timeZone)?.slice(0, 7);
 }
-export function createPhotoTimelineDayKeys(
-  assets: readonly (DatedAsset & { id: string })[],
-  sort: EagleAssetSort = 'CAPTURED_AT',
-  timeZone = currentTimeZone(),
+
+/** A new entity replaces the old one when a timestamp changes. Let discarded pages be collected. */
+export function createPhotoTimelineSections(
+  sort: EagleAssetSort,
+  timeZone: string,
+  precision: 'month' | 'day',
 ) {
-  return new Map(
-    assets.flatMap((asset) => {
-      const day = getPhotoTimelineDay(asset, sort, timeZone);
-      return day ? [[asset.id, day] as const] : [];
-    }),
-  );
+  const keys = new WeakMap<DatedAsset, string | null>();
+  return (assets: readonly (DatedAsset & { id: string })[]) => {
+    const sections = new Map<string, string>();
+    for (const asset of assets) {
+      let key = keys.get(asset);
+      if (key === undefined) {
+        const day = getPhotoTimelineDay(asset, sort, timeZone);
+        key = (precision === 'month' ? day?.slice(0, 7) : day) ?? null;
+        keys.set(asset, key);
+      }
+      if (key) sections.set(asset.id, key);
+    }
+    return sections;
+  };
 }
-export function formatPhotoTimelineDay(day: string): string {
-  return new Intl.DateTimeFormat(getLocale(), {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(`${day}T00:00:00Z`));
+
+function createLabelFormatter(day: boolean) {
+  let locale: string;
+  let formatter: Intl.DateTimeFormat;
+  return (key: string) => {
+    const current = getLocale();
+    if (locale !== current) {
+      formatter = new Intl.DateTimeFormat(current, {
+        year: 'numeric',
+        month: 'long',
+        day: day ? 'numeric' : undefined,
+        timeZone: 'UTC',
+      });
+      locale = current;
+    }
+    return formatter.format(new Date(`${key}${day ? '' : '-01'}T00:00:00Z`));
+  };
 }
+
+export const formatPhotoTimelineMonth = createLabelFormatter(false);
+export const formatPhotoTimelineDay = createLabelFormatter(true);

@@ -48,8 +48,7 @@ import { EagleImportButton } from './EagleImportButton';
 import { EagleSelectionToolbar } from './EagleSelectionToolbar';
 import { useEaglePreviewNavigation } from './useEaglePreviewNavigation';
 import {
-  createPhotoTimelineSectionKeys,
-  createPhotoTimelineDayKeys,
+  createPhotoTimelineSections,
   formatPhotoTimelineDay,
   formatPhotoTimelineMonth,
   getPhotoTimelineMonth,
@@ -907,6 +906,10 @@ export function SekerEaglePage({
     [selectedManualTagSummaries],
   );
   const colorCoverage = assetsQuery.data?.pages[0]?.colorCoverage ?? null;
+  const buildTimelineSections = useMemo(
+    () => createPhotoTimelineSections(photoSort, timelineTimeZone, compact ? 'day' : 'month'),
+    [photoSort, timelineTimeZone, compact],
+  );
   const timelineSectionKeys = useMemo(
     () =>
       isPhotoTimeline &&
@@ -914,9 +917,7 @@ export function SekerEaglePage({
       !deferredQuickFilters.color &&
       !colorCoverage &&
       !(activeSmartFolderId && smartFolderOrder === 'RELEVANCE')
-        ? compact
-          ? createPhotoTimelineDayKeys(assets, photoSort, timelineTimeZone)
-          : createPhotoTimelineSectionKeys(assets, photoSort, timelineTimeZone)
+        ? buildTimelineSections(assets)
         : undefined,
     [
       assets,
@@ -924,11 +925,9 @@ export function SekerEaglePage({
       deferredSearch,
       deferredQuickFilters.color,
       colorCoverage,
-      compact,
+      buildTimelineSections,
       activeSmartFolderId,
       smartFolderOrder,
-      photoSort,
-      timelineTimeZone,
     ],
   );
   const localCaptures = useLocalCaptureCards(
