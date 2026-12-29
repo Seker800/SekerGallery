@@ -323,6 +323,32 @@ async function selectAssetAndOpenInspector() {
 }
 
 describe('SekerEaglePage', () => {
+  it('browses a stack without selecting the group and expands its actual members', async () => {
+    testWorkspaceMode.value = 'PHOTO';
+    const second = { ...asset, id: 'second', displayName: 'Second photo' };
+    listEagleAssetsMock.mockResolvedValue({
+      items: [asset, second],
+      nextCursor: null,
+      photoStacks: [
+        { id: 'stack', bestAssetId: asset.id, cover: asset, assetIds: [asset.id, second.id] },
+      ],
+    });
+    renderPage();
+    const card = await screen.findByRole('button', { name: /Owl Reference/ });
+    expect(screen.queryByRole('button', { name: /Second photo/ })).not.toBeInTheDocument();
+    fireEvent.click(card);
+    fireEvent.click(card);
+    fireEvent.doubleClick(card);
+    await screen.findByLabelText('照片组缩略图');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByLabelText('照片组缩略图')).not.toBeInTheDocument());
+    expect(screen.queryByLabelText('图片选择')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '展开照片组' }));
+    expect(await screen.findByRole('button', { name: /Second photo/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '收起照片组' }));
+    expect(screen.queryByRole('button', { name: /Second photo/ })).not.toBeInTheDocument();
+  });
+
   it('loads independent navigation catalogs while the first page is pending', async () => {
     const first = createDeferred<{ items: (typeof asset)[]; nextCursor: null }>();
     listEagleAssetsMock.mockReturnValue(first.promise);

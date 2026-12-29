@@ -710,10 +710,13 @@ export function SekerEaglePage({
   );
   const assets = useMemo(
     () =>
-      libraryMode === 'PHOTO' && photoView === 'timeline' && libraryView !== 'TRASH'
+      libraryMode === 'PHOTO' &&
+      photoView === 'timeline' &&
+      libraryView !== 'TRASH' &&
+      !expandPhotoStacks
         ? collapseLivePhotoComponents(collapsePhotoStacks(loadedAssets, photoStacks), loadedAssets)
         : collapseLivePhotoComponents(loadedAssets),
-    [loadedAssets, photoStacks, libraryMode, photoView, libraryView],
+    [loadedAssets, photoStacks, libraryMode, photoView, libraryView, expandPhotoStacks],
   );
   const assetsById = useMemo(() => new Map(assets.map((item) => [item.id, item])), [assets]);
   const libraryCount = useEagleLibraryCount(queryKeys, privateVisible, privacyRulesRevision, true);
@@ -1354,19 +1357,6 @@ export function SekerEaglePage({
   });
   const handleAssetClick = (event: MouseEvent<HTMLButtonElement>, assetId: string) => {
     setAssetContextMenu(null);
-    if (
-      !selectionMode &&
-      !expandPhotoStacks &&
-      !event.shiftKey &&
-      !event.ctrlKey &&
-      !event.metaKey
-    ) {
-      const stack = photoStacksByCover.get(assetId);
-      if (stack) {
-        selectAllAssets(stack.assetIds);
-        return;
-      }
-    }
     if (compact && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
       const asset = assetsById.get(assetId);
       if (asset) openAssetPreview(asset);
@@ -2698,7 +2688,7 @@ export function SekerEaglePage({
                             asset={asset}
                             localOriginal={localCaptures.originals.get(asset.id)}
                             favorite={isLibraryFavorite(asset)}
-                            stack={photoStacksByCover.get(asset.id)}
+                            stack={expandPhotoStacks ? undefined : photoStacksByCover.get(asset.id)}
                             selected={selectedAssetSet.has(asset.id)}
                             disabled={filterInputsPending || assetsQuery.isPlaceholderData}
                             selectionMode={selectionMode}
@@ -3499,6 +3489,7 @@ export function SekerEaglePage({
         <PhotoStackLightbox
           key={previewStack.id}
           stack={previewStack}
+          initialAssetId={previewAssetId ?? undefined}
           onEdit={libraryView === 'TRASH' ? undefined : openPhotoEditor}
           onLocate={libraryView === 'TRASH' ? undefined : assetLocator.locate}
           onSelectStack={
@@ -3506,7 +3497,7 @@ export function SekerEaglePage({
               ? undefined
               : (ids) => {
                   imagePreview.closePreview();
-                  selectAllAssets(ids);
+                  selectAllAssets(ids, assetsById);
                 }
           }
           onTagStack={

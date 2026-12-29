@@ -63,6 +63,7 @@ export function EagleOperationNotices({ onShowProgress }: { onShowProgress?: () 
             onDismiss={() => changes.dismiss(row.id)}
             error={Boolean(failed || (!row.pending && row.message))}
             pending={row.pending}
+            actionable={row.uncertain || presentation.compensation === 'RESTORE'}
             completedAt={row.completedAt}
           >
             <strong>
@@ -218,23 +219,34 @@ export function EagleOperationNotices({ onShowProgress }: { onShowProgress?: () 
 
 function OperationNotice({
   pending,
+  actionable,
   error,
   completedAt,
   onDismiss,
   children,
 }: {
   pending: boolean;
+  actionable: boolean;
   error: boolean;
   completedAt?: number;
   onDismiss: () => void;
   children: ReactNode;
 }) {
   const [mountedAt] = useState(Date.now);
+  const [progressExpired, setProgressExpired] = useState(false);
+  const lifetime = actionable ? 6000 : 2200;
   const duration =
-    pending || error
+    error || (pending && actionable)
       ? null
-      : Math.max(0, 6000 - Math.max(0, mountedAt - (completedAt ?? mountedAt)));
-  const timer = useLibraryNoticeTimer(duration, onDismiss);
+      : pending
+        ? 3000
+        : Math.max(0, lifetime - Math.max(0, mountedAt - (completedAt ?? mountedAt)));
+  // Hide progress locally. A late failure or uncertain receipt must still surface.
+  const timer = useLibraryNoticeTimer(
+    duration,
+    pending ? () => setProgressExpired(true) : onDismiss,
+  );
+  if (pending && progressExpired && !actionable && !error) return null;
   return (
     <div {...timer} className={styles.notice} role={error ? 'alert' : 'status'}>
       {children}

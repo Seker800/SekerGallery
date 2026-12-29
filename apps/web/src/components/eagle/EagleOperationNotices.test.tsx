@@ -274,3 +274,39 @@ it('keeps the initiating favorite action distinct from the underlying manual tag
   expect(screen.getByRole('status')).not.toHaveTextContent('人工标签');
   f.client.clear();
 });
+
+it('fades long-running progress without cancelling the task or hiding a later failure', () => {
+  vi.useFakeTimers();
+  try {
+    const f = fixture();
+    f.changes.begin('tag', 'METADATA_COMMAND', ['a']);
+    f.show();
+    act(() => vi.advanceTimersByTime(3500));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(f.changes.hasPending()).toBe(true);
+    act(() => f.changes.reject('tag', '无法保存标签'));
+    expect(screen.getByRole('alert')).toHaveTextContent('无法保存标签');
+    f.client.clear();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('clears ordinary successes promptly without losing the undo window for deletes', () => {
+  vi.useFakeTimers();
+  try {
+    const f = fixture();
+    for (const kind of ['METADATA_COMMAND', 'TRASH'] as const) {
+      f.changes.begin(kind, kind, ['a']);
+      f.changes.finish(kind, kind, [], summary({ id: kind, kind, failed: 0, errors: [] }));
+    }
+    f.show();
+    expect(screen.getAllByRole('status')).toHaveLength(2);
+    act(() => vi.advanceTimersByTime(2500));
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '撤销删除' })).toBeVisible();
+    f.client.clear();
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -21,6 +21,7 @@ import { t } from '../../i18n';
 
 export function PhotoStackLightbox({
   stack,
+  initialAssetId,
   onClose,
   onLocate,
   onEdit,
@@ -29,6 +30,7 @@ export function PhotoStackLightbox({
   onUngrouped,
 }: {
   stack: EaglePhotoStack;
+  initialAssetId?: string;
   onClose: () => void;
   onLocate?: (assetId: string) => Promise<void>;
   onEdit?: (asset: EagleAssetListItem) => void;
@@ -39,7 +41,7 @@ export function PhotoStackLightbox({
   const compact = useCompactLayout();
   const { ownerId, api } = useLibraryWorkspace();
   const client = useQueryClient();
-  const [assetId, setAssetId] = useState(stack.bestAssetId);
+  const [assetId, setAssetId] = useState(initialAssetId ?? stack.bestAssetId);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const index = Math.max(0, stack.assetIds.indexOf(assetId));

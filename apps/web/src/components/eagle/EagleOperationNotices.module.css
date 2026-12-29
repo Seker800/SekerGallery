@@ -57,9 +57,8 @@
 
 @media (max-width: 720px) {
   .stack {
-    position: static;
-    border-radius: 0;
-    width: 100%;
-    max-width: none;
+    left: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    max-width: calc(100% - 20px);
   }
 }
