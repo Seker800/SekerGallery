@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 interface Item {
   id: string;
   group: string;
@@ -18,7 +18,8 @@ export function useToolGroupNavigation(items: readonly Item[], selected: string)
     if (element) elements.current.set(id, element);
     else elements.current.delete(id);
   };
-  useEffect(() => {
+  // Resolve async catalogue changes before the new category buttons become interactive.
+  useLayoutEffect(() => {
     manual.current = false;
     setGroup(items.find((item) => item.id === selected)?.group ?? groups[0]);
     elements.current.get(selected)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -55,10 +56,18 @@ export function useToolGroupNavigation(items: readonly Item[], selected: string)
         return;
       }
       const left = viewport.getBoundingClientRect().left + 8;
-      const leading = items.find((item) => {
-        const button = elements.current.get(item.id);
-        return button && button.getBoundingClientRect().right > left;
-      });
+      // The strip is one horizontal row in item order. Find the first button
+      // whose right edge crosses the inset without measuring every preceding tool.
+      let low = 0;
+      let high = items.length;
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        const button = elements.current.get(items[middle].id);
+        if (!button) return;
+        if (button.getBoundingClientRect().right > left) high = middle;
+        else low = middle + 1;
+      }
+      const leading = items[low];
       if (leading) setGroup(leading.group);
     },
     [groups, items],

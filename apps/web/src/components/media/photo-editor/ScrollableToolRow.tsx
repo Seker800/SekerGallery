@@ -31,6 +31,13 @@ export function ScrollableToolRow({
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
+    const updateEdges = () => {
+      const left = element.scrollLeft > 1;
+      const right = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
+      setEdges((current) =>
+        current.left === left && current.right === right ? current : { left, right },
+      );
+    };
     const measure = () => {
       if (anchorSelector) {
         const anchor = Array.from(element.querySelectorAll<HTMLElement>(anchorSelector)).at(-1);
@@ -39,13 +46,9 @@ export function ScrollableToolRow({
           const remaining =
             last.getBoundingClientRect().right - anchor.getBoundingClientRect().left;
           setTrailingSpace(Math.max(0, element.clientWidth - remaining));
-        }
+        } else setTrailingSpace(0);
       }
-      const left = element.scrollLeft > 1;
-      const right = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
-      setEdges((current) =>
-        current.left === left && current.right === right ? current : { left, right },
-      );
+      updateEdges();
     };
     const wheel = (event: WheelEvent) => {
       if (!event.ctrlKey) navigateRef.current?.();
@@ -59,7 +62,6 @@ export function ScrollableToolRow({
         (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? element.clientWidth : 1);
     };
     const observer = new ResizeObserver(measure);
-    observer.observe(element);
     const observeChildren = () => {
       observer.disconnect();
       observer.observe(element);
@@ -69,13 +71,12 @@ export function ScrollableToolRow({
     const mutations = new MutationObserver(observeChildren);
     mutations.observe(element, { childList: true, subtree: true });
     observeChildren();
-    element.addEventListener('scroll', measure);
+    element.addEventListener('scroll', updateEdges);
     element.addEventListener('wheel', wheel, { passive: false });
-    measure();
     return () => {
       mutations.disconnect();
       observer.disconnect();
-      element.removeEventListener('scroll', measure);
+      element.removeEventListener('scroll', updateEdges);
       element.removeEventListener('wheel', wheel);
     };
   }, [viewport, anchorSelector]);

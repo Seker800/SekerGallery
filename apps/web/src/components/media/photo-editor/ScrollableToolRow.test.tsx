@@ -132,6 +132,9 @@ it('reserves trailing space so the final category can align to the start even on
   const row = screen.getByRole('group', { name: '分类工具' });
   expect(row.lastElementChild).toHaveAttribute('aria-hidden', 'true');
   expect(row.lastElementChild).toHaveStyle({ flexBasis: '600px' });
+  const scan = vi.spyOn(row, 'querySelectorAll');
+  fireEvent.scroll(row);
+  expect(scan).not.toHaveBeenCalled();
 });
 
 it('keeps observers stable while slider children and navigation callbacks change', () => {
