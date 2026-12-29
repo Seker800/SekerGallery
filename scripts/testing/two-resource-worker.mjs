@@ -223,6 +223,9 @@ try {
     EAGLE_PROCESSING_JOB_KINDS: 'GENERATE_RENDITIONS,GENERATE_EMBEDDING',
     EAGLE_BACKGROUND_PROCESSING_ENABLED: 'true',
     EAGLE_INTERACTIVE_CONCURRENCY: '1',
+    // The overlap test needs both vector requests in flight before the first one fails.
+    // Keep this synthetic worker independent of the deployment's single-slot default.
+    EAGLE_EMBEDDING_CONCURRENCY: '2',
     MLX_EMBEDDING_URL: endpoint,
     MLX_EMBEDDING_TOKEN: 'synthetic-only',
     MLX_EMBEDDING_MODEL: model,
