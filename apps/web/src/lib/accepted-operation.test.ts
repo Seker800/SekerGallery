@@ -88,24 +88,46 @@ it('shares a bounded early status read across deletion, late undo and send, and 
   }
 });
 
-it('checks a single photo group early but preserves the shared debounce for a burst', () => {
+it.each(['PHOTO_GROUP_UPDATE', 'ASSET_TAGS', 'ASSET_TAGS_REPLACE'])(
+  'checks a single %s early but preserves the shared debounce for a burst',
+  (commandType) => {
+    vi.useFakeTimers();
+    const client = new QueryClient();
+    try {
+      const invalidate = vi.spyOn(client, 'invalidateQueries');
+      const single = { ...summary, total: 1, queued: 1, commandType };
+      observeAcceptedOperation(client, 'owner', 'PHOTO', single, ['a']);
+      vi.advanceTimersByTime(149);
+      expect(invalidate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      observeAcceptedOperation(client, 'owner', 'PHOTO', { ...single, id: 'next' });
+      vi.advanceTimersByTime(100);
+      observeAcceptedOperation(client, 'owner', 'PHOTO', { ...single, id: 'third' });
+      vi.advanceTimersByTime(399);
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      expect(invalidate).toHaveBeenCalledTimes(2);
+    } finally {
+      client.clear();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('keeps the standard settling time for multi-item manual tag changes', () => {
   vi.useFakeTimers();
   const client = new QueryClient();
   try {
     const invalidate = vi.spyOn(client, 'invalidateQueries');
-    const cover = { ...summary, total: 1, queued: 1, commandType: 'PHOTO_GROUP_UPDATE' };
-    observeAcceptedOperation(client, 'owner', 'PHOTO', cover, ['a', 'b']);
-    vi.advanceTimersByTime(149);
+    observeAcceptedOperation(client, 'owner', 'PHOTO', { ...summary, commandType: 'ASSET_TAGS' }, [
+      'a',
+      'b',
+    ]);
+    vi.advanceTimersByTime(399);
     expect(invalidate).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(invalidate).toHaveBeenCalledTimes(1);
-    observeAcceptedOperation(client, 'owner', 'PHOTO', { ...cover, id: 'next' });
-    vi.advanceTimersByTime(100);
-    observeAcceptedOperation(client, 'owner', 'PHOTO', { ...cover, id: 'third' });
-    vi.advanceTimersByTime(399);
-    expect(invalidate).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(1);
-    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledOnce();
   } finally {
     client.clear();
     vi.useRealTimers();

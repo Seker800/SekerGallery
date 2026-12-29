@@ -135,9 +135,12 @@ class EagleWorkspaceCache {
     const now = Date.now();
     const first = this.#statusCheck === undefined;
     if (first) this.#statusDeadline = now + 800;
-    // A cover change keeps its button pending until publication. Let an isolated
-    // group confirm early while retaining the normal quiet period for a burst.
-    const delay = first && summary.commandType === 'PHOTO_GROUP_UPDATE' ? 150 : 400;
+    // The viewer waits for a receipt to reflect favorites, tags and covers.
+    // Multi-item tags and bursts still share the normal settling window.
+    const singleTagChange =
+      summary.total === 1 && assetMetadataChange(summary.commandType) === 'tags';
+    const delay =
+      first && (summary.commandType === 'PHOTO_GROUP_UPDATE' || singleTagChange) ? 150 : 400;
     clearTimeout(this.#statusCheck);
     this.#statusCheck = setTimeout(
       () => {
