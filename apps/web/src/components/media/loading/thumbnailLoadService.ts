@@ -29,8 +29,6 @@ interface ObjectUrlEntry {
   url: string;
   references: number;
   byteSize: number;
-  lastAccessedAt: number;
-  accessOrder: number;
 }
 
 export interface ThumbnailCacheOptions {
@@ -50,7 +48,9 @@ export class ThumbnailLoadService {
   private readonly maxBytes: number;
   private readonly maxIdleMs: number;
   private totalBytes = 0;
-  private accessOrder = 0;
+  // Only unreferenced entries are evictable. A Map preserves final-release
+  // order, so the oldest idle URL is first even for ties within one clock tick.
+  private readonly idle = new Map<string, number>();
 
   constructor(options: ThumbnailCacheOptions = {}) {
     this.maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
@@ -59,7 +59,7 @@ export class ThumbnailLoadService {
   }
 
   acquireCached(key: string): LoadedThumbnail | null {
-    this.evictExpired();
+    this.trimIdle();
     const entry = this.objectUrls.get(key);
     return entry ? this.retain(key, entry) : null;
   }
@@ -97,13 +97,11 @@ export class ThumbnailLoadService {
       url: URL.createObjectURL(blob),
       references: 0,
       byteSize: blob.size,
-      lastAccessedAt: Date.now(),
-      accessOrder: ++this.accessOrder,
     };
     this.objectUrls.set(key, created);
     this.totalBytes += created.byteSize;
     const loaded = this.retain(key, created);
-    this.evictToLimits();
+    this.trimIdle();
     return loaded;
   }
 
@@ -112,12 +110,13 @@ export class ThumbnailLoadService {
     this.inFlight.clear();
     for (const entry of this.objectUrls.values()) URL.revokeObjectURL(entry.url);
     this.objectUrls.clear();
+    this.idle.clear();
     this.totalBytes = 0;
   }
 
   private retain(key: string, entry: ObjectUrlEntry): LoadedThumbnail {
+    if (entry.references === 0) this.idle.delete(key);
     entry.references += 1;
-    this.touch(entry);
     let released = false;
     return {
       url: entry.url,
@@ -125,44 +124,29 @@ export class ThumbnailLoadService {
         if (released) return;
         released = true;
         entry.references -= 1;
-        if (this.objectUrls.get(key) !== entry) return;
-        this.touch(entry);
-        this.evictExpired();
-        this.evictToLimits();
+        if (entry.references || this.objectUrls.get(key) !== entry) return;
+        const now = performance.now();
+        this.idle.set(key, now);
+        this.trimIdle(now);
       },
     };
   }
 
-  private touch(entry: ObjectUrlEntry): void {
-    entry.lastAccessedAt = Date.now();
-    entry.accessOrder = ++this.accessOrder;
-  }
-
-  private evictExpired(): void {
-    if (!Number.isFinite(this.maxIdleMs)) return;
-    const deadline = Date.now() - this.maxIdleMs;
-    for (const [key, entry] of this.objectUrls) {
-      if (entry.references === 0 && entry.lastAccessedAt <= deadline) this.evict(key, entry);
+  private trimIdle(now = performance.now()): void {
+    const deadline = now - this.maxIdleMs;
+    for (const [key, releasedAt] of this.idle) {
+      if (
+        releasedAt > deadline &&
+        this.objectUrls.size <= this.maxEntries &&
+        this.totalBytes <= this.maxBytes
+      )
+        break;
+      const entry = this.objectUrls.get(key)!;
+      this.idle.delete(key);
+      this.objectUrls.delete(key);
+      this.totalBytes -= entry.byteSize;
+      URL.revokeObjectURL(entry.url);
     }
-  }
-
-  private evictToLimits(): void {
-    while (this.objectUrls.size > this.maxEntries || this.totalBytes > this.maxBytes) {
-      let oldest: [string, ObjectUrlEntry] | undefined;
-      for (const candidate of this.objectUrls) {
-        if (candidate[1].references > 0) continue;
-        if (!oldest || candidate[1].accessOrder < oldest[1].accessOrder) oldest = candidate;
-      }
-      if (!oldest) return;
-      this.evict(oldest[0], oldest[1]);
-    }
-  }
-
-  private evict(key: string, entry: ObjectUrlEntry): void {
-    if (this.objectUrls.get(key) !== entry) return;
-    this.objectUrls.delete(key);
-    this.totalBytes -= entry.byteSize;
-    URL.revokeObjectURL(entry.url);
   }
 
   private async fetchBlob(url: string, signal: AbortSignal): Promise<Blob> {

@@ -106,7 +106,7 @@ describe('ThumbnailLoadService', () => {
 
   it('expires only idle thumbnails after their retention window', async () => {
     let now = 1_000;
-    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(
@@ -156,6 +156,36 @@ describe('ThumbnailLoadService', () => {
     second.release();
     service.dispose();
     expect(revoke).toHaveBeenCalledWith('blob:thumbnail-2');
+  });
+
+  it('keeps shared and replaced URLs out of eviction until the last current handle releases', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () => new Response(new Blob(['image']), { headers: { 'content-type': 'image/webp' } }),
+    );
+    const revoke = vi.fn();
+    let index = 0;
+    vi.stubGlobal('URL', {
+      createObjectURL: () => `blob:${++index}`,
+      revokeObjectURL: revoke,
+    });
+    const service = new ThumbnailLoadService({ maxEntries: 1 });
+    const signal = new AbortController().signal;
+    const stale = await service.load('same', '/first', signal);
+    service.dispose();
+    const current = await service.load('same', '/second', signal);
+    const duplicate = service.acquireCached('same')!;
+    current.release();
+    current.release();
+    stale.release();
+    const other = await service.load('other', '/other', signal);
+    other.release();
+    expect(revoke.mock.calls.flat()).toEqual(['blob:1', 'blob:3']);
+    duplicate.release();
+    const again = service.acquireCached('same');
+    expect(again?.url).toBe('blob:2');
+    again?.release();
+    service.dispose();
+    expect(revoke.mock.calls.flat()).toEqual(['blob:1', 'blob:3', 'blob:2']);
   });
 
   it('classifies 429 without replacing it with a generic image failure', async () => {
