@@ -2,6 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assertSafeRuntimeTarget } from '../../packages/config/dist/index.js';
+const suite = process.argv[2] ?? 'compute';
+if (!['compute', 'two-resource'].includes(suite)) throw new Error('UNKNOWN_WORKER_SUITE');
+const entry =
+  suite === 'two-resource'
+    ? 'scripts/testing/two-resource-worker.mjs'
+    : 'scripts/testing/compute-worker.mjs';
 const name = `sekereagle-compute-test-${randomUUID()}`;
 let started = false;
 function run(command, args, options = {}) {
@@ -64,7 +70,7 @@ try {
     ],
     { env, stdio: 'inherit' },
   );
-  run(process.execPath, ['scripts/testing/compute-worker.mjs'], { env, stdio: 'inherit' });
+  run(process.execPath, [entry], { env, stdio: 'inherit' });
 } finally {
   if (started) {
     const stopped = spawnSync('docker', ['stop', name], { encoding: 'utf8', timeout: 30000 });

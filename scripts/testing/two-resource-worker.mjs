@@ -85,7 +85,10 @@ const server = createServer(async (req, res) => {
   } else if (req.method === 'GET' && url.pathname.endsWith('/details-preview.jpg')) {
     detailPreviewReads++;
     res.end(pixels);
-  } else if (req.method === 'GET' && url.pathname.endsWith('/original.jpg')) {
+  } else if (
+    req.method === 'GET' &&
+    url.pathname.endsWith(`/users/${ownerId}/assets/nas/original.jpg`)
+  ) {
     receivedNas = true;
     await nasGate;
     res.setHeader('content-type', 'image/jpeg');

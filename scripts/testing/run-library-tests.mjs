@@ -322,7 +322,12 @@ try {
     env,
     stdio: 'inherit',
   });
-  run(process.execPath, ['scripts/testing/two-resource-worker.mjs'], { env, stdio: 'inherit' });
+  // Real workers claim globally. Pending jobs from other fixtures must not
+  // consume the only NAS slot or reach this suite's synthetic object server.
+  run(process.execPath, ['scripts/testing/compute-worker-isolated.mjs', 'two-resource'], {
+    env,
+    stdio: 'inherit',
+  });
   run(process.execPath, ['scripts/testing/compute-worker-isolated.mjs'], { env, stdio: 'inherit' });
   const preserved = run('docker', [
     'exec',
