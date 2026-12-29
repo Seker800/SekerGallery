@@ -111,8 +111,8 @@ Windows 和 macOS 支持区域截图、录屏。截图可加箭头、文字、�
 | 平台            | 获取方式                                                                                                                                         |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 网页            | 随服务端部署，默认入口 `http://localhost:8180`                                                                                                   |
-| Windows / macOS | [主线源码 0.1.10](apps/desktop) · [旧版下载 v0.1.5](https://github.com/Seker800/SekerGallery/releases/tag/v0.1.5) 不含截录屏，也不支持当前编辑器 |
-| Android         | [源码 0.9.41](apps/android) · GitHub Releases 暂无 APK                                                                                           |
+| Windows / macOS | [主线源码 0.1.12](apps/desktop) · [旧版下载 v0.1.5](https://github.com/Seker800/SekerGallery/releases/tag/v0.1.5) 不含截录屏，也不支持当前编辑器 |
+| Android         | [源码 0.9.42](apps/android) · GitHub Releases 暂无 APK                                                                                           |
 
 <details>
 <summary>从源码启动桌面端，或单独试用照片编辑器</summary>
