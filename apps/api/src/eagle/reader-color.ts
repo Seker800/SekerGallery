@@ -38,7 +38,14 @@ function rankingMaxPositions() {
   return Number.isSafeInteger(value) && value > 0 ? value : DEFAULT_RANKING_MAX_POSITIONS;
 }
 function rankingKey(index: LibraryMemoryIndex, options: MemoryColorPageOptions) {
-  return `${index.revision}\u0000${options.color}\u0000${options.date}\u0000${JSON.stringify(options.where)}`;
+  return JSON.stringify([
+    index.ownerId,
+    index.libraryMode,
+    index.revision,
+    options.color,
+    options.date,
+    options.where,
+  ]);
 }
 function rankedPositions(
   index: LibraryMemoryIndex,
@@ -98,15 +105,25 @@ export function residentColorPage(
   const after = options.after
     ? { ...options.after, time: Date.parse(options.after.time) }
     : undefined;
-  const filtered = after
-    ? ranked.filter((position) =>
-        after.newer ? comparePositions(position, after) < 0 : comparePositions(position, after) > 0,
-      )
-    : ranked;
-  const ordered = after?.newer ? [...filtered].reverse() : filtered;
-  return ordered
-    .slice(options.offset, options.offset + options.limit + 1)
-    .map((row) => ({ ...row, time: new Date(row.time).toISOString() }));
+  // Forward pages start strictly after the cursor. Reverse pages end just before it.
+  // A cursor can survive removal of its row, so seek the insertion point in either case.
+  let low = 0;
+  let high = ranked.length;
+  if (after) {
+    while (low < high) {
+      const middle = low + Math.floor((high - low) / 2);
+      const order = comparePositions(ranked[middle]!, after);
+      if (order < 0 || (order === 0 && !after.newer)) low = middle + 1;
+      else high = middle;
+    }
+  }
+  const size = options.limit + 1;
+  const end = Math.max(0, low - options.offset);
+  const start = low + options.offset;
+  const page = after?.newer
+    ? ranked.slice(Math.max(0, end - size), end).reverse()
+    : ranked.slice(start, start + size);
+  return page.map((row) => ({ ...row, time: new Date(row.time).toISOString() }));
 }
 /** Test-only reset; the ranking cache is derived data and never owns business facts. */
 export function resetColorRankingCache() {

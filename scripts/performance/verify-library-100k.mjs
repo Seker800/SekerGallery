@@ -8,6 +8,7 @@ import {
 } from './library-scale-contract.mjs';
 
 const require = createRequire(import.meta.url);
+const { COLOR_PALETTE_VERSION, hexColorLab } = require('@sekereagle/library-core');
 const { PrismaClient } = require('@prisma/client');
 const {
   assertSafeRuntimeTarget,
@@ -123,26 +124,39 @@ async function seedScaleLibrary() {
        '40000000-0000-4000-8000-' || lpad(g::text, 12, '0'),
        '${OWNER_ID}',
        '10000000-0000-4000-8000-' || lpad(g::text, 12, '0'),
-       0, 'color-v2', 'COMPLETED', true, now(), now(), now(), now()
+       0, '${COLOR_PALETTE_VERSION}', 'COMPLETED', true, now(), now(), now(), now()
      FROM generate_series(1, ${ASSET_COUNT}) AS g`,
   );
-  await executePhase(
-    'seed 500k color swatches',
-    `INSERT INTO "EagleAssetColorSwatch" (
+  // Exercise the same palette version and rounded Lab values as real media. An outdated
+  // version bypasses scoring completely, and unrelated hex/Lab pairs disguise ranking errors.
+  const swatchesStarted = performance.now();
+  const weights = [
+    [0.35, 0.31, 0.15, 0.12, 0.07],
+    [0.55, 0.2, 0.12, 0.08, 0.05],
+    [0.44, 0.34, 0.1, 0.08, 0.04],
+  ];
+  for (let first = 1; first <= ASSET_COUNT; first += 2000) {
+    const rows = [];
+    for (let asset = first; asset < first + 2000 && asset <= ASSET_COUNT; asset++) {
+      const palette = weights[asset % weights.length];
+      for (const [rank, weight] of palette.entries()) {
+        // An odd stride gives distinct, deterministic RGB samples across ranks and assets.
+        const rgb = ((asset * palette.length + rank) * 0x9e3779) & 0xffffff;
+        const hex = '#' + rgb.toString(16).padStart(6, '0');
+        const [l, a, b] = hexColorLab(hex);
+        rows.push({ asset, rank, weight, hex, l, a, b });
+      }
+    }
+    await prisma.$executeRaw`INSERT INTO "EagleAssetColorSwatch" (
        "ownerId", "analysisId", "rank", "hex", "weight", "labL", "labA", "labB", "createdAt"
      )
-     SELECT
-       '${OWNER_ID}',
-       '40000000-0000-4000-8000-' || lpad(asset_no::text, 12, '0'),
-       rank_no,
-       '#' || substr(md5((asset_no * 10 + rank_no)::text), 1, 6),
-       0.35 - rank_no * 0.04,
-       10 + ((asset_no + rank_no * 7) % 80),
-       -80 + ((asset_no * 3 + rank_no * 11) % 160),
-       -80 + ((asset_no * 5 + rank_no * 13) % 160),
-       now()
-     FROM generate_series(1, ${ASSET_COUNT}) AS asset_no
-     CROSS JOIN generate_series(0, 4) AS rank_no`,
+     SELECT ${OWNER_ID}, '40000000-0000-4000-8000-' || lpad(asset::text, 12, '0'),
+       rank, hex, weight, l, a, b, now()
+     FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+       AS swatches(asset int, rank int, weight float8, hex text, l int, a int, b int)`;
+  }
+  process.stdout.write(
+    `seed 500k color swatches: ${(performance.now() - swatchesStarted).toFixed(0)}ms\n`,
   );
   await executePhase(
     'seed 100k completed background jobs',

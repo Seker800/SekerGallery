@@ -62,24 +62,21 @@ export function paletteScoreCaseSql(
   return Prisma.sql`CASE
     WHEN ${first.weight}<0.25 THEN NULL
     WHEN lower(${first.hex})=${hex} OR lower(${second.hex})=${hex} THEN 0.01
-    WHEN ${first.weight}>0.33 AND ${first.d00}<20 AND ${first.d76}<70 THEN ${first.d76}
-    WHEN ${first.weight}>0.50 AND ${second.weight}>0.08 AND ${white00}<5 AND ${second.d00}<20 AND ${second.d76}<70 THEN ${second.d76}+5
-    WHEN ${second.weight}>0.33 AND ${second.d00}<20 AND ${second.d76}<70 THEN ${second.d76}
+    WHEN ${first.weight}>0.33 AND ${first.d76}<70 AND ${first.d00}<20 THEN ${first.d76}
+    WHEN ${first.weight}>0.50 AND ${second.weight}>0.08 AND ${second.d76}<70 AND ${white00}<5 AND ${second.d00}<20 THEN ${second.d76}+5
+    WHEN ${second.weight}>0.33 AND ${second.d76}<70 AND ${second.d00}<20 THEN ${second.d76}
     ELSE NULL END`;
 }
 
-/** NULL means ineligible; otherwise the ordinary Eagle color ordering score. */
-export function colorScoreSql(value: string, assetAlias = 'asset'): Prisma.Sql {
-  // Aliases are internal identifiers, never client values.
-  if (!/^[a-z_][a-z0-9_]*$/.test(assetAlias)) throw new Error('Invalid color asset alias');
+/** Both search paths join the same two ranked swatches as first and second. */
+export function joinedPaletteScoreSql(value: string): Prisma.Sql {
   const hex = normalizeHexColor(value),
     target = literalLab(hexColorLab(hex));
   const first = swatchLab('first'),
     second = swatchLab('second');
   const d1 = distance76(target, first),
     d2 = distance76(target, second);
-  const asset = Prisma.raw(assetAlias);
-  const score = paletteScoreCaseSql(
+  return paletteScoreCaseSql(
     hex,
     {
       hex: Prisma.raw('first.hex'),
@@ -95,6 +92,14 @@ export function colorScoreSql(value: string, assetAlias = 'asset'): Prisma.Sql {
     },
     deltaE2000Sql(literalLab([100, 0, 0]), first),
   );
+}
+
+/** NULL means ineligible; otherwise the ordinary Eagle color ordering score. */
+export function colorScoreSql(value: string, assetAlias = 'asset'): Prisma.Sql {
+  // Aliases are internal identifiers, never client values.
+  if (!/^[a-z_][a-z0-9_]*$/.test(assetAlias)) throw new Error('Invalid color asset alias');
+  const asset = Prisma.raw(assetAlias);
+  const score = joinedPaletteScoreSql(value);
   return Prisma.sql`(SELECT ${score}
     FROM "EagleAssetColorAnalysis" analysis
     JOIN "EagleAssetColorSwatch" first ON first."analysisId"=analysis.id AND first."ownerId"=analysis."ownerId" AND first."libraryMode"=analysis."libraryMode" AND first.rank=0

@@ -125,3 +125,67 @@ test('bounded color memoization retains the existing algorithm even with caching
     }
   }
 });
+
+test('identical revisions and color queries never share positions across owners or modes', () => {
+  resetColorRankingCache();
+  const options = {
+    where: {},
+    color: '#777777',
+    date: 'chronologicalAt' as const,
+    limit: 1,
+    offset: 0,
+  };
+  for (const [ownerId, libraryMode] of [
+    ['one', 'PHOTO'],
+    ['two', 'PHOTO'],
+    ['one', 'MATERIAL'],
+  ] as const) {
+    const index = new LibraryMemoryIndex(ownerId, libraryMode);
+    const id = ownerId + libraryMode;
+    index.replace('7', [
+      { ownerId, libraryMode, id, mediaRevision: 0, libraryAddedAt: 1, chronologicalAt: 1 },
+    ]);
+    assert.deepEqual(
+      residentColorPage(index, options).map((row) => row.id),
+      [id],
+    );
+  }
+  resetColorRankingCache();
+});
+
+test('color pages seek strict bounds with ties, missing cursors, offsets and reverse traversal', () => {
+  resetColorRankingCache();
+  const index = new LibraryMemoryIndex('one', 'PHOTO');
+  const ids = ['f', 'e', 'd', 'b', 'a'];
+  index.replace(
+    '5',
+    ids.map((id) => ({
+      id,
+      ownerId: 'one',
+      libraryMode: 'PHOTO',
+      mediaRevision: 0,
+      libraryAddedAt: 1,
+      chronologicalAt: 1,
+    })),
+  );
+  for (const id of [...ids, 'c', 'z', '0']) {
+    for (const newer of [true, false] as const) {
+      const matches = newer ? ids.filter((v) => v > id).reverse() : ids.filter((v) => v < id);
+      for (const offset of [0, 1, 3, 7]) {
+        const page = residentColorPage(index, {
+          where: {},
+          color: '#777777',
+          date: 'libraryAddedAt',
+          limit: 1,
+          offset,
+          after: { id, score: 100, time: new Date(1).toISOString(), ...(newer ? { newer } : {}) },
+        });
+        assert.deepEqual(
+          page.map((item) => item.id),
+          matches.slice(offset, offset + 2),
+        );
+      }
+    }
+  }
+  resetColorRankingCache();
+});

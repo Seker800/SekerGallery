@@ -88,8 +88,7 @@ try {
   db = new PrismaClient({
     adapter: observePrismaAdapter(() => {
       if (measuring) sqlCount++;
-    }),
-    datasourceUrl: env.DATABASE_URL,
+    }, env.DATABASE_URL),
     log: [{ emit: 'event', level: 'query' }],
   });
 
@@ -209,6 +208,15 @@ try {
     { hex: '#dddddd', weight: 0.9 },
     { hex: '#040404', weight: 0.1 },
   ]);
+  await create('secondary-dominant', [
+    { hex: '#fc4404', weight: 0.45 },
+    { hex: '#3385aa', weight: 0.34 },
+  ]);
+  await create('insufficient-weight', [
+    { hex: '#2e86ab', weight: 0.24 },
+    { hex: '#0000ff', weight: 0.2 },
+  ]);
+  await create('single-swatch', [{ hex: '#2e86ab', weight: 1 }]);
   const ordinary = fixtures.filter(
     (row) =>
       !['owner', 'mode', 'private', 'stale', 'old', 'pending', 'notCurrent', 'deleted'].some(
@@ -230,6 +238,13 @@ try {
     }
   }
   const service = new EagleService(db, undefined, 'MATERIAL');
+  // The set-based page must agree with the reference for both swatch positions,
+  // without admitting private, stale, cross-owner or cross-library palettes.
+  for (const target of ['#0000ff', '#040404', '#dddddd', '#2e86ab']) {
+    const page = await service.listAssets(owner, { limit: 100, color: target });
+    const matches = ordinary.filter((row) => paletteColorScore(target, row.palette) !== null);
+    assert.deepEqual(page.items.map((item) => item.id).sort(), matches.map((row) => row.id).sort());
+  }
   const seen = [];
   let cursor;
   do {
