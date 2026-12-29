@@ -21,3 +21,12 @@ it('keeps the stack count beside the favorite heart and shows the heart on a sin
   view.rerender(<EagleStackBadge count={3} />);
   expect(screen.queryByRole('img', { name: '已收藏' })).toBeNull();
 });
+
+it('shows the current cover in an expanded group without a second group count', () => {
+  const view = render(<EagleStackBadge count={0} cover favorite />);
+  expect(screen.getByRole('img', { name: '当前主图' })).toHaveTextContent('主图');
+  expect(screen.getByRole('img', { name: '已收藏' })).toBeVisible();
+  expect(screen.queryByRole('img', { name: /照片组/ })).toBeNull();
+  view.rerender(<EagleStackBadge count={0} />);
+  expect(screen.queryByRole('img', { name: '当前主图' })).toBeNull();
+});

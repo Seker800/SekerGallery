@@ -2694,6 +2694,10 @@ export function SekerEaglePage({
                             localOriginal={localCaptures.originals.get(asset.id)}
                             favorite={isLibraryFavorite(asset)}
                             stack={expandPhotoStacks ? undefined : photoStacksByCover.get(asset.id)}
+                            isStackCover={
+                              expandPhotoStacks &&
+                              photoStacksByAsset.get(asset.id)?.bestAssetId === asset.id
+                            }
                             selected={selectedAssetSet.has(asset.id)}
                             disabled={filterInputsPending || assetsQuery.isPlaceholderData}
                             selectionMode={selectionMode}

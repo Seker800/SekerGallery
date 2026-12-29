@@ -1004,6 +1004,7 @@ export const enUS = {
   '将照片拖入此处。': 'Drop photos here.',
   上一张: 'Previous photo',
   下一张: 'Next photo',
+  主图: 'Cover',
   当前主图: 'Current cover',
   设为主图: 'Set as cover',
   手动照片组: 'Manual photo group',

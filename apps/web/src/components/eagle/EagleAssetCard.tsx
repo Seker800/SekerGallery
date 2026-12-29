@@ -34,6 +34,7 @@ export interface AssetCardActions {
 interface EagleAssetCardProps {
   asset: EagleAssetListItem;
   stack?: EaglePhotoStack;
+  isStackCover?: boolean;
   localOriginal?: DesktopLocalCapture;
   favorite?: boolean;
   selected: boolean;
@@ -51,6 +52,7 @@ interface EagleAssetCardProps {
 function EagleAssetCardView({
   asset,
   stack,
+  isStackCover,
   localOriginal,
   favorite,
   selected,
@@ -73,7 +75,7 @@ function EagleAssetCardView({
       type="button"
       className={`${styles.assetCard} ${selected ? styles.assetCardSelected : ''}`}
       aria-pressed={selected}
-      aria-label={`${asset.displayName}，${asset.format.toUpperCase()}${favorite ? `，${t('已收藏')}` : ''}${stack ? `，${t('照片组，共 {{value1}} 张', { value1: stack.assetIds.length })}` : ''}`}
+      aria-label={`${asset.displayName}，${asset.format.toUpperCase()}${favorite ? `，${t('已收藏')}` : ''}${isStackCover ? `，${t('当前主图')}` : ''}${stack ? `，${t('照片组，共 {{value1}} 张', { value1: stack.assetIds.length })}` : ''}`}
       draggable={dragEnabled}
       style={
         layout
@@ -98,7 +100,11 @@ function EagleAssetCardView({
         {getEagleLivePhotoContentUrl(asset) && (
           <span className={styles.livePhotoBadge}>{t('实况')}</span>
         )}
-        <EagleStackBadge count={stack?.assetIds.length ?? 0} favorite={favorite} />
+        <EagleStackBadge
+          count={stack?.assetIds.length ?? 0}
+          favorite={favorite}
+          cover={isStackCover}
+        />
         {(selectionMode || batchSelection) && (
           <span className={styles.selectionMark}>{selected && <IconCheck size={13} />}</span>
         )}
