@@ -6,16 +6,23 @@ export interface SearchColorSwatch {
 }
 export const BASIC_COLOR_ACCURACY = 20;
 
+// Each sRGB channel has exactly 256 encoded values. The same conversion is
+// applied to every swatch in a scan, independently of the other two channels.
+const linearRgb = Float64Array.from({ length: 256 }, (_, value) => {
+  const v = value / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+});
+
 export function hexColorLab(hex: string): ColorLab {
   if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error('Invalid hex color');
-  const [r, g, b] = [1, 3, 5].map((offset) => {
-    const v = parseInt(hex.slice(offset, offset + 2), 16) / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  });
+  const rgb = Number.parseInt(hex.slice(1), 16);
+  const r = linearRgb[rgb >>> 16]!;
+  const g = linearRgb[(rgb >>> 8) & 255]!;
+  const b = linearRgb[rgb & 255]!;
   const f = (v: number) => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116);
-  const x = f((r! * 0.4124 + g! * 0.3576 + b! * 0.1805) / 0.95047);
-  const y = f(r! * 0.2126 + g! * 0.7152 + b! * 0.0722);
-  const z = f((r! * 0.0193 + g! * 0.1192 + b! * 0.9505) / 1.08883);
+  const x = f((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047);
+  const y = f(r * 0.2126 + g * 0.7152 + b * 0.0722);
+  const z = f((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883);
   // Eagle's color-convert.rgb.lab rounds the components.
   return [Math.round(116 * y - 16), Math.round(500 * (x - y)), Math.round(200 * (y - z))];
 }
@@ -66,35 +73,46 @@ export function deltaE2000(a: ColorLab, b: ColorLab): number {
   return Math.sqrt(Math.max(0, l * l + c * c + h * h + rt * c * h));
 }
 
+function matchingDistance(target: ColorLab, color: ColorLab): number | null {
+  const d76 = Math.sqrt(
+    (target[0] - color[0]) ** 2 + (target[1] - color[1]) ** 2 + (target[2] - color[2]) ** 2,
+  );
+  return d76 < BASIC_COLOR_ACCURACY + 50 && deltaE2000(target, color) < BASIC_COLOR_ACCURACY
+    ? d76
+    : null;
+}
+
+/** Compile the target once per query, keeping all palette-dependent state local to each call. */
+export function createPaletteColorScorer(targetHex: string) {
+  const target = targetHex.toLowerCase();
+  let lab: ColorLab | undefined;
+  return (palette: readonly SearchColorSwatch[]): number | null => {
+    const first = palette[0],
+      second = palette[1];
+    if (!first || first.weight < 0.25) return null;
+    if (first.hex.toLowerCase() === target || second?.hex.toLowerCase() === target) return 0.01;
+    lab ??= hexColorLab(target);
+    if (first.weight > 0.33) {
+      const primary = hexColorLab(first.hex);
+      const distance = matchingDistance(lab, primary);
+      if (distance !== null) return distance;
+      if (
+        first.weight > 0.5 &&
+        second &&
+        second.weight > 0.08 &&
+        deltaE2000([100, 0, 0], primary) < 5
+      ) {
+        const accent = matchingDistance(lab, hexColorLab(second.hex));
+        return accent === null ? null : accent + 5;
+      }
+    }
+    return second && second.weight > 0.33 ? matchingDistance(lab, hexColorLab(second.hex)) : null;
+  };
+}
+
 export function paletteColorScore(
   targetHex: string,
   palette: readonly SearchColorSwatch[],
 ): number | null {
-  const first = palette[0],
-    second = palette[1];
-  if (!first || first.weight < 0.25) return null;
-  const target = targetHex.toLowerCase();
-  if (first.hex.toLowerCase() === target || second?.hex.toLowerCase() === target) return 0.01;
-  const lab = hexColorLab(target);
-  const distance = (swatch: SearchColorSwatch) => {
-    const color = hexColorLab(swatch.hex);
-    const d76 = Math.sqrt(lab.reduce((sum, value, i) => sum + (value - color[i]!) ** 2, 0));
-    return deltaE2000(lab, color) < BASIC_COLOR_ACCURACY && d76 < BASIC_COLOR_ACCURACY + 50
-      ? d76
-      : null;
-  };
-  if (first.weight > 0.33) {
-    const d = distance(first);
-    if (d !== null) return d;
-    if (
-      first.weight > 0.5 &&
-      second &&
-      second.weight > 0.08 &&
-      deltaE2000([100, 0, 0], hexColorLab(first.hex)) < 5
-    ) {
-      const d = distance(second);
-      if (d !== null) return d + 5;
-    }
-  }
-  return second && second.weight > 0.33 ? distance(second) : null;
+  return createPaletteColorScorer(targetHex)(palette);
 }

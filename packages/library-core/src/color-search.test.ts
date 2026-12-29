@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { paletteColorScore, deltaE2000 } from './color-search';
+import {
+  createPaletteColorScorer,
+  paletteColorScore,
+  deltaE2000,
+  hexColorLab,
+} from './color-search';
 
 const swatch = (hex: string, weight: number) => ({ hex, weight });
 
@@ -132,4 +137,20 @@ test('matches portable golden scores captured from Eagle Build 23 without requir
 
 test('color rank distances retain the same rounded-Lab square-root arithmetic as SQL cursors', () => {
   assert.equal(paletteColorScore('#777777', [{ hex: '#69696a', weight: 1 }]), Math.sqrt(37));
+});
+
+test('a prepared target can be reused across unrelated palettes without retaining a previous match', () => {
+  const score = createPaletteColorScorer('#0000FF');
+  assert.equal(score([]), null);
+  assert.equal(score([swatch('#0000ff', 1)]), 0.01);
+  const accent = [swatch('#fcfcfc', 0.8), swatch('#0404fc', 0.2)];
+  const near = score([swatch('#0404fc', 1)]);
+  assert.notEqual(near, null);
+  assert.equal(score(accent), near! + 5);
+  assert.equal(score([swatch('#ff0000', 1)]), null);
+  assert.equal(score([swatch('#0000ff', 0.24)]), null);
+  assert.equal(score(accent), near! + 5);
+  assert.deepEqual(hexColorLab('#00FF00'), [88, -86, 83]);
+  assert.deepEqual(hexColorLab('#0000ff'), [32, 79, -108]);
+  assert.deepEqual(hexColorLab('#FF0000'), [53, 80, 67]);
 });

@@ -1,5 +1,5 @@
 import {
-  paletteColorScore,
+  createPaletteColorScorer,
   COLOR_PALETTE_VERSION,
   type SearchColorSwatch,
 } from '@sekereagle/library-core';
@@ -16,7 +16,13 @@ export function createMemoryColorScorer(
 ) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0)
     throw new Error('Invalid color query cache budget');
-  const colors = new Map<string, Map<string, number | null>>();
+  const colors = new Map<
+    string,
+    {
+      score: ReturnType<typeof createPaletteColorScorer>;
+      scores: Map<string, number | null>;
+    }
+  >();
   let bytes = 0;
   return (row: MemoryAsset, color: string): number | null => {
     const analysis = (row.colorAnalyses as MemoryAsset[] | undefined)?.find(
@@ -29,15 +35,17 @@ export function createMemoryColorScorer(
     if (!analysis) return null;
     const swatches = analysis.swatches as SearchColorSwatch[];
     const target = color.toLowerCase();
-    let scores = colors.get(target);
-    if (!scores) {
-      scores = new Map();
-      colors.set(target, scores);
+    let entry = colors.get(target);
+    if (!entry) {
+      entry = { score: createPaletteColorScorer(target), scores: new Map() };
+      colors.set(target, entry);
     }
+    const { scores } = entry;
     const key =
       typeof analysis.paletteKey === 'string' ? analysis.paletteKey : memoryPaletteKey(swatches);
-    if (scores.has(key)) return scores.get(key)!;
-    const score = paletteColorScore(color, swatches);
+    const cached = scores.get(key);
+    if (cached !== undefined) return cached;
+    const score = entry.score(swatches);
     const size = key.length * 2 + 96;
     if (bytes + size <= maxBytes) {
       scores.set(key, score);

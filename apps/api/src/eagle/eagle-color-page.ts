@@ -101,13 +101,6 @@ export async function readColorAssetPage(
   const key = colorPageKey(query, color, includePrivate, trash);
   const cursor = query.cursor ? decodeColorCursor(query.cursor, scope, key) : undefined;
   const newer = Boolean(cursor?.newer);
-  const date = Prisma.raw(`asset."${assetDateField(scope.libraryMode, query.sort)}"`);
-  const boundary = cursor
-    ? Prisma.sql`AND (score ${Prisma.raw(newer ? '<' : '>')} ${cursor.score}
-    OR (score=${cursor.score} AND (time,id) ${Prisma.raw(newer ? '>' : '<')} (${new Date(cursor.time)},${cursor.id})))`
-    : Prisma.empty;
-  // Eagle ranks through `colorDistancesMap[id] || 100`, including the zero-distance fallback.
-  const plan = colorSearchPlan(where, color);
   const resident = useReader
     ? await readMemoryColorPage(scope, {
         where,
@@ -118,9 +111,19 @@ export async function readColorAssetPage(
         after: cursor,
       })
     : null;
-  const candidates =
-    resident?.map((row) => ({ ...row, time: new Date(row.time) })) ??
-    (await prisma.$queryRaw<
+  const candidates = resident
+    ? resident.map((row) => ({ ...row, time: new Date(row.time) }))
+    : await readDatabasePage();
+
+  function readDatabasePage() {
+    const date = Prisma.raw(`asset."${assetDateField(scope.libraryMode, query.sort)}"`);
+    const boundary = cursor
+      ? Prisma.sql`AND (score ${Prisma.raw(newer ? '<' : '>')} ${cursor.score}
+    OR (score=${cursor.score} AND (time,id) ${Prisma.raw(newer ? '>' : '<')} (${new Date(cursor.time)},${cursor.id})))`
+      : Prisma.empty;
+    // Eagle ranks through `colorDistancesMap[id] || 100`, including the zero-distance fallback.
+    const plan = colorSearchPlan(where, color);
+    return prisma.$queryRaw<
       Array<{ id: string; score: number; time: Date; mediaRevision: number }>
     >(Prisma.sql`
     ${plan.with}, ranked AS MATERIALIZED (
@@ -129,7 +132,9 @@ export async function readColorAssetPage(
     ) SELECT id,score,time,"mediaRevision" FROM ranked WHERE TRUE ${boundary}
       ORDER BY score ${Prisma.raw(newer ? 'DESC' : 'ASC')},time ${Prisma.raw(newer ? 'ASC' : 'DESC')},id ${Prisma.raw(newer ? 'ASC' : 'DESC')}
       LIMIT ${query.limit + 1} ${query.offset ? Prisma.sql`OFFSET ${query.offset}` : Prisma.empty}
-  `));
+  `);
+  }
+
   const hasMore = candidates.length > query.limit;
   const page = candidates.slice(0, query.limit);
   if (newer) page.reverse();
