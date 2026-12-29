@@ -128,7 +128,10 @@ internal constructor(
     }
 
     internal suspend fun usage(): NativeCacheUsage =
-        withContext(Dispatchers.IO) { NativeCacheUsage(store.size(), store.count(), limitMb) }
+        withContext(Dispatchers.IO) {
+            val usage = store.usage()
+            NativeCacheUsage(usage.bytes, usage.count, limitMb)
+        }
 
     @android.annotation.SuppressLint(
         "UseKtx"
