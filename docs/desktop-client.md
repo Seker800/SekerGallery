@@ -1,6 +1,6 @@
 # SekerGallery desktop client
 
-> 状态：现行 | 核验日期：2026-12-16 | 对应提交：基于 bf25c6e4 的桌面 0.1.11 拖出改动
+> 状态：现行 | 核验日期：2026-12-29 | 对应提交：`2d16bf55`，本机 Mac arm64 0.1.12
 
 ## 2026-11-02 paired production release: client 0.1.9
 
