@@ -133,7 +133,11 @@ class EagleWorkspaceCache {
     // A late undo in the same burst needs its own settling time. Bound the
     // debounce so continuous editing cannot postpone observation indefinitely.
     const now = Date.now();
-    if (this.#statusCheck === undefined) this.#statusDeadline = now + 800;
+    const first = this.#statusCheck === undefined;
+    if (first) this.#statusDeadline = now + 800;
+    // A cover change keeps its button pending until publication. Let an isolated
+    // group confirm early while retaining the normal quiet period for a burst.
+    const delay = first && summary.commandType === 'PHOTO_GROUP_UPDATE' ? 150 : 400;
     clearTimeout(this.#statusCheck);
     this.#statusCheck = setTimeout(
       () => {
@@ -141,7 +145,7 @@ class EagleWorkspaceCache {
         if (this.operations.hasPending())
           void this.client.invalidateQueries({ queryKey: this.#keys.operations });
       },
-      Math.min(400, Math.max(0, this.#statusDeadline - now)),
+      Math.min(delay, Math.max(0, this.#statusDeadline - now)),
     );
   }
   #lastRegroup = -Infinity;

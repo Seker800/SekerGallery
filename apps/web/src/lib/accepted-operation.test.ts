@@ -87,3 +87,27 @@ it('shares a bounded early status read across deletion, late undo and send, and 
     vi.useRealTimers();
   }
 });
+
+it('checks a single photo group early but preserves the shared debounce for a burst', () => {
+  vi.useFakeTimers();
+  const client = new QueryClient();
+  try {
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const cover = { ...summary, total: 1, queued: 1, commandType: 'PHOTO_GROUP_UPDATE' };
+    observeAcceptedOperation(client, 'owner', 'PHOTO', cover, ['a', 'b']);
+    vi.advanceTimersByTime(149);
+    expect(invalidate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    observeAcceptedOperation(client, 'owner', 'PHOTO', { ...cover, id: 'next' });
+    vi.advanceTimersByTime(100);
+    observeAcceptedOperation(client, 'owner', 'PHOTO', { ...cover, id: 'third' });
+    vi.advanceTimersByTime(399);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+  } finally {
+    client.clear();
+    vi.useRealTimers();
+  }
+});
