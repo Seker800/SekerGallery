@@ -34,3 +34,56 @@ it('does not confuse counts or completed data with an accepted operation or cros
   expect(observeAcceptedOperation(client, 'owner', 'MATERIAL', summary)).toBe(false);
   expect(getEagleWorkspaceCache(client, 'owner', 'MATERIAL').operations.hasPending()).toBe(false);
 });
+
+it('coalesces the first status check for rapid asset commands per workspace and cancels on privacy reset', () => {
+  vi.useFakeTimers();
+  try {
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const first = { ...summary, commandType: 'ASSET_TAGS' };
+    observeAcceptedOperation(client, 'owner', 'PHOTO', first);
+    observeAcceptedOperation(client, 'owner', 'PHOTO', {
+      ...first,
+      id: 'second',
+      commandType: 'ASSET_UPDATE',
+    });
+    observeAcceptedOperation(client, 'other', 'PHOTO', { ...first, id: 'other' });
+    expect(invalidate).not.toHaveBeenCalled();
+    getEagleWorkspaceCache(client, 'other', 'PHOTO').clearNavigation();
+    vi.advanceTimersByTime(500);
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
+      queryKey: ['eagle', 'owner', 'PHOTO', 'operations'],
+    });
+    client.clear();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('shares a bounded early status read across deletion, late undo and send, and checks terminal responses immediately', () => {
+  vi.useFakeTimers();
+  try {
+    const client = new QueryClient();
+    const cache = getEagleWorkspaceCache(client, 'owner', 'PHOTO');
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    for (const kind of ['TRASH', 'RESTORE', 'SEND'] as const) {
+      cache.beginOperation(kind, kind, ['a']);
+      cache.observeAccepted({ ...summary, id: kind, kind });
+      expect(invalidate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(300);
+    }
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    cache.observeAccepted({
+      ...summary,
+      id: 'SEND',
+      kind: 'SEND',
+      queued: 0,
+      completed: 2,
+      state: 'COMPLETED',
+    });
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    client.clear();
+  } finally {
+    vi.useRealTimers();
+  }
+});

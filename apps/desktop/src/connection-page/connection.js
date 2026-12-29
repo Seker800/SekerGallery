@@ -5,6 +5,8 @@ const messages = {
     pageTitle: 'SekerGallery 桌面设置',
     settingsNavigation: '桌面设置导航',
     desktopSettings: '桌面设置',
+    cancelAction: '取消',
+    unbindLibrary: '解除图库绑定',
     connection: '连接',
     localMediaCache: '本地媒体缓存',
     backToLibrary: '返回图库',
@@ -57,7 +59,8 @@ const messages = {
     cacheDirectory: '缓存目录',
     resetConfirm: '这会解除当前图库身份绑定。仅在这些地址确实属于另一套图库时继续。',
     cacheSettingsSaved: '缓存容量设置已保存。',
-    clearCacheConfirm: '确定清空当前账号的本地媒体缓存吗？',
+    clearCacheConfirm:
+      '只清空当前账号在这台电脑上的媒体缓存。下次查看时会重新下载，图库原件不受影响。',
     cacheCleared: '已清理 {{deleted}} 个缓存文件{{deferred}}。',
     deferredCleanup: '，另有 {{count}} 个文件将在使用结束后清理',
     signedOut: '未登录',
@@ -127,6 +130,8 @@ const messages = {
       '本地 {{local}}，联网确认 {{revalidated}}，联网下载 {{network}}，同批等待 {{shared}}，失败 {{failed}}',
   },
   'en-US': {
+    cancelAction: 'Cancel',
+    unbindLibrary: 'Unbind Library',
     pageTitle: 'SekerGallery Desktop Settings',
     settingsNavigation: 'Desktop settings navigation',
     desktopSettings: 'Desktop Settings',
@@ -188,7 +193,8 @@ const messages = {
     resetConfirm:
       'This removes the current library identity binding. Continue only if these addresses belong to another library.',
     cacheSettingsSaved: 'Cache capacity saved.',
-    clearCacheConfirm: 'Clear the local media cache for the current account?',
+    clearCacheConfirm:
+      'Only cached media for this account on this computer will be cleared. Originals stay in the library. Media will download again when needed.',
     cacheCleared: 'Cleared {{deleted}} cache files{{deferred}}.',
     deferredCleanup: '; {{count}} more will be removed after they are no longer in use',
     signedOut: 'Not signed in',
@@ -314,8 +320,24 @@ if (bridge.localCapturesSupported) {
 }
 retryButton.addEventListener('click', () => void retryConnection());
 window.addEventListener('online', () => void retryConnection());
-resetButton.addEventListener('click', () => {
-  if (!window.confirm(tr('resetConfirm'))) return;
+const decision = document.querySelector('#maintenance-confirmation');
+const acceptDecision = document.querySelector('#decision-accept');
+document.querySelector('#decision-cancel').addEventListener('click', () => decision.close());
+function requireDecision(button, title, detail, action) {
+  button.addEventListener('click', () => {
+    if (decision.open) return;
+    setText('decision-title', tr(title));
+    setText('decision-detail', tr(detail));
+    acceptDecision.textContent = tr(title);
+    acceptDecision.onclick = () => {
+      if (!decision.open) return;
+      decision.close();
+      if (!button.disabled && !button.hidden) action();
+    };
+    decision.showModal();
+  });
+}
+requireDecision(resetButton, 'unbindLibrary', 'resetConfirm', () => {
   void run(async () => render(await bridge.resetDeploymentBinding()));
 });
 cacheForm.addEventListener('submit', (event) => {
@@ -327,8 +349,7 @@ cacheForm.addEventListener('submit', (event) => {
     cacheMessage.textContent = tr('cacheSettingsSaved');
   });
 });
-clearCacheButton.addEventListener('click', () => {
-  if (!window.confirm(tr('clearCacheConfirm'))) return;
+requireDecision(clearCacheButton, 'clearCurrentAccountCache', 'clearCacheConfirm', () => {
   void runCache(async () => {
     const result = await bridge.clearCache();
     await loadCacheStatus();
@@ -340,8 +361,7 @@ clearCacheButton.addEventListener('click', () => {
     });
   });
 });
-clearLegacyCacheButton.addEventListener('click', () => {
-  if (!window.confirm(tr('clearLegacyCacheConfirm'))) return;
+requireDecision(clearLegacyCacheButton, 'clearLegacyCache', 'clearLegacyCacheConfirm', () => {
   void runCache(async () => {
     const result = await bridge.clearLegacyCache();
     await loadCacheStatus();
@@ -369,7 +389,13 @@ async function load() {
 }
 
 async function retryConnection() {
-  if (retryPromise || connectionBusy || document.querySelector('#offline-view').hidden) return;
+  if (
+    decision.open ||
+    retryPromise ||
+    connectionBusy ||
+    document.querySelector('#offline-view').hidden
+  )
+    return;
   retryButton.disabled = true;
   retryPromise = bridge.retryConnections();
   try {

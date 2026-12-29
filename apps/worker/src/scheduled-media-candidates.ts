@@ -46,6 +46,12 @@ export function selectScheduledMediaCandidates(
   // The immutable current object key identifies the media version, including replacements.
   // A maintenance job or an upload of a superseded/different owner's object cannot promote it.
   const freshness = Prisma.sql`CASE WHEN job.kind='RENDER_EDITED_COPY' THEN job."createdAt" ELSE GREATEST(a."libraryAddedAt",COALESCE(current_upload."completedAt",a."libraryAddedAt")) END`;
+  // On priority turns, put a usable grid image before another large preview.
+  // Keep the freshness boundary and the ordinary fourth turn for other work.
+  const thumbnailFirst =
+    preferPriority && input.where.lane === 'INTERACTIVE'
+      ? Prisma.sql`(job.kind IN ('GENERATE_RENDITIONS','GENERATE_THUMBNAIL')) DESC,`
+      : Prisma.empty;
   // Evaluate the small time-indexed upload set once. Joining the full upload table
   // lets nested-loop plans probe an old object key for every queued asset before LIMIT.
   // For an already bounded ID window, the original indexed point lookups are
@@ -96,7 +102,7 @@ export function selectScheduledMediaCandidates(
       ${typeof kind === 'object' && kind.in ? Prisma.sql`AND job.kind IN (${Prisma.join(kind.in.map((value) => Prisma.sql`${value}::"EagleMediaJobKind"`))})` : Prisma.empty}
       ${input.where.processorVersion?.notIn.length ? Prisma.sql`AND job."processorVersion" NOT IN (${Prisma.join(input.where.processorVersion.notIn)})` : Prisma.empty}
     ORDER BY (job.kind='RENDER_EDITED_COPY') DESC, (${freshness}>=now()-interval '24 hours') DESC,
-      CASE WHEN ${freshness}>=now()-interval '24 hours' THEN ${freshness}
+      ${thumbnailFirst} CASE WHEN ${freshness}>=now()-interval '24 hours' THEN ${freshness}
         WHEN a."libraryMode"='PHOTO' THEN a."chronologicalAt" ELSE a."libraryAddedAt" END DESC,
       ${preferPriority ? Prisma.sql`${priority} DESC,` : Prisma.empty} job."availableAt",job."createdAt",job.id LIMIT ${input.take}
   `);
@@ -113,6 +119,7 @@ export function createScheduledMediaSelector(
   const turns = new Map<string, number>();
   const windows = new Map<string, { ids: string[]; expiresAt: number }>();
   const discoveries = new Map<string, Promise<EagleAssetProcessingJob[]>>();
+  const rechecks = new WeakMap<object, Promise<EagleAssetProcessingJob[]>>();
   let generation = 0;
   const select = async (input: ClaimFindManyInput, age?: MediaQueueAge) => {
     const version = generation;
@@ -179,16 +186,22 @@ export function createScheduledMediaSelector(
         }
       }
       if (!window.ids.length) return [];
-      const rows = await selectScheduledMediaCandidates(
-        client,
-        input,
-        preferPriority,
-        unavailable,
-        {
+      // Parallel slots can share one live eligibility read. Job-claim fences
+      // sibling attempts by (id, leaseVersion) and each lease still uses CAS.
+      let recheck = rechecks.get(window);
+      if (!recheck) {
+        recheck = selectScheduledMediaCandidates(client, input, preferPriority, unavailable, {
           ...options,
           candidateIds: window.ids,
-        },
-      );
+        });
+        rechecks.set(window, recheck);
+      }
+      let rows: EagleAssetProcessingJob[];
+      try {
+        rows = await recheck;
+      } finally {
+        if (rechecks.get(window) === recheck) rechecks.delete(window);
+      }
       if (version !== generation) return [];
       window.ids = rows.map((row) => row.id);
       if (rows.length) return rows;
@@ -199,6 +212,11 @@ export function createScheduledMediaSelector(
     return [];
   };
   return Object.assign(select, {
+    expireEmptyAt: (due: Date) => {
+      for (const window of windows.values()) {
+        if (!window.ids.length) window.expiresAt = Math.min(window.expiresAt, due.getTime());
+      }
+    },
     invalidate: () => {
       generation++;
       windows.clear();

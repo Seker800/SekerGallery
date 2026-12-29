@@ -4,6 +4,7 @@ interface EagleVirtualListProps<T> {
   ariaLabel: string;
   className: string;
   items: T[];
+  resetKey?: unknown;
   itemKey: (item: T) => string;
   rowHeight: number;
   viewportHeight: number;
@@ -16,6 +17,7 @@ export function EagleVirtualList<T>({
   ariaLabel,
   className,
   items,
+  resetKey = items,
   itemKey,
   rowHeight,
   viewportHeight,
@@ -30,7 +32,7 @@ export function EagleVirtualList<T>({
   useLayoutEffect(() => {
     viewportRef.current?.scrollTo?.({ top: 0 });
     setScrollTop(0);
-  }, [items]);
+  }, [resetKey]);
 
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     setScrollTop(event.currentTarget.scrollTop);

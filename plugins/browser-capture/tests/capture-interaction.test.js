@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAltRightClickTracker, resolveCaptureTarget } from '../src/capture-interaction.js';
+import { createRightClickTracker, resolveCaptureTarget } from '../src/capture-interaction.js';
 
 test('recognizes Alt held on right-button down even when contextmenu loses modifier state', () => {
-  const tracker = createAltRightClickTracker();
+  const tracker = createRightClickTracker();
   tracker.remember({ isTrusted: true, button: 2, altKey: true, clientX: 120, clientY: 80 }, 1_000);
 
   assert.equal(
@@ -252,4 +252,18 @@ test('prefers an observed X MP4 over the video poster and temporary blob URL', (
     target.sourceUrl,
     'https://video.twimg.com/ext_tw_video/123456789/pu/vid/1280x720/movie.mp4?tag=12',
   );
+});
+
+test('custom modifier replaces Alt and only accepts trusted right clicks', () => {
+  for (const modifier of ['metaKey', 'ctrlKey', 'shiftKey']) {
+    const tracker = createRightClickTracker({ modifier });
+    const event = { isTrusted: true, button: 2, clientX: 10, clientY: 30, [modifier]: true };
+    assert.equal(tracker.matches(event), true);
+    assert.equal(tracker.matches({ ...event, [modifier]: false, altKey: true }), false);
+    assert.equal(tracker.matches({ ...event, isTrusted: false }), false);
+    assert.equal(tracker.matches({ ...event, button: 0, type: 'contextmenu' }), false);
+    tracker.remember(event, 1);
+    assert.equal(tracker.matches({ ...event, [modifier]: false }, 100), true);
+    assert.equal(tracker.matches({ ...event, [modifier]: false }, 1100), false);
+  }
 });

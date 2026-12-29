@@ -140,3 +140,44 @@ it('labels a duplicate that is hidden behind private visibility', () => {
   );
   expect(screen.getByText('重复跳过（私密）')).toBeInTheDocument();
 });
+
+it('keeps the same scrolled rows when a 10k simulated list receives progress', () => {
+  const items = Array.from({ length: 10000 }, (_, index) => item(index, 'queued'));
+  const renderQueue = (rows: EagleUploadItem[]) => (
+    <EagleUploadQueue
+      items={rows}
+      summary={summary({ total: 10000, waiting: 10000 })}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onRetryAll={vi.fn()}
+      onRetry={vi.fn()}
+      onDismiss={vi.fn()}
+    />
+  );
+  const { rerender } = render(renderQueue(items));
+  expect(screen.getAllByRole('progressbar').length).toBeLessThan(20);
+  const viewport = screen.getAllByLabelText('导入队列').find((el) => el.tagName === 'DIV')!;
+  fireEvent.scroll(viewport, { target: { scrollTop: 34000 } });
+  expect(screen.getByText('photo-1000.jpg')).toBeVisible();
+  rerender(renderQueue(items.slice()));
+  expect(screen.getByText('photo-1000.jpg')).toBeVisible();
+});
+
+it('leaves the grid visible after a successful import, while details remain available', () => {
+  render(
+    <EagleUploadQueue
+      items={[item(1, 'completed', 'new.jpg')]}
+      summary={summary({ total: 1, completed: 1, waiting: 0, failed: 0 })}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onRetryAll={vi.fn()}
+      onRetry={vi.fn()}
+      onDismiss={vi.fn()}
+    />,
+  );
+  expect(screen.getByText('导入完成')).toBeVisible();
+  expect(screen.queryByText('new.jpg')).not.toBeInTheDocument();
+  expect(screen.queryByText('重试全部失败')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '展开列表' }));
+  expect(screen.getByText('new.jpg')).toBeVisible();
+});

@@ -713,3 +713,32 @@ test('wake discovery retains dependency, lease, media-version, trash, kind and p
     await db.user.delete({ where: { id: f.owner } });
   }
 });
+
+test('recent thumbnail work leads the interactive lane while the fairness turn still admits previews', async () => {
+  const f = await fixture(3);
+  try {
+    await withIsolatedMediaQueue([f.owner], async (tx) => {
+      await tx.$executeRaw`UPDATE "EagleMediaJob" SET lane='INTERACTIVE', kind=(CASE
+        WHEN "assetId"=${f.prefix + '-1'} THEN 'GENERATE_THUMBNAIL'
+        WHEN "assetId"=${f.prefix + '-2'} THEN 'GENERATE_RENDITIONS'
+        ELSE 'GENERATE_PREVIEW' END)::"EagleMediaJobKind"`;
+      const selector = createScheduledMediaSelector(tx, () => false, 'LOCAL');
+      const request = { where: { lane: 'INTERACTIVE' }, take: 1 };
+      for (const expected of [
+        'GENERATE_RENDITIONS',
+        'GENERATE_RENDITIONS',
+        'GENERATE_RENDITIONS',
+        'GENERATE_PREVIEW',
+      ]) {
+        const [first] = await selector(request, 'RECENT');
+        assert.equal(first.kind, expected);
+      }
+      await tx.$executeRaw`UPDATE "EagleMediaJob" SET "availableAt"=now()+interval '5 minutes' WHERE kind='GENERATE_RENDITIONS'`;
+      const [next] = await selector(request, 'RECENT');
+      assert.equal(next.kind, 'GENERATE_THUMBNAIL');
+    });
+  } finally {
+    await db.eagleAsset.deleteMany({ where: { ownerId: f.owner } });
+    await db.user.delete({ where: { id: f.owner } });
+  }
+});

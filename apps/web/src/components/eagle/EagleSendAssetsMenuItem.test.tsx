@@ -50,6 +50,7 @@ it('releases the menu while the accepted transfer is still running', async () =>
   legacySend.mockImplementation(() => new Promise(() => undefined));
   const { accepted } = mount();
   fireEvent.click(screen.getByRole('menuitem'));
+  fireEvent.click(screen.getByRole('button', { name: '确认移动' }));
   await waitFor(() => expect(accepted).toHaveBeenCalledWith(receipt));
   expect(enqueue).toHaveBeenCalledWith({
     assetIds: ['one', 'two'],
@@ -63,9 +64,10 @@ it('reuses the submission identity after an acknowledgement failure without clai
   enqueue.mockRejectedValueOnce(new Error('network unavailable'));
   const { accepted } = mount();
   fireEvent.click(screen.getByRole('menuitem'));
+  fireEvent.click(screen.getByRole('button', { name: '确认移动' }));
   await screen.findByRole('alert');
   expect(accepted).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('menuitem'));
+  fireEvent.click(screen.getByRole('button', { name: '确认移动' }));
   await waitFor(() => expect(accepted).toHaveBeenCalledOnce());
   expect(enqueue.mock.calls[0][0].operationId).toBe(enqueue.mock.calls[1][0].operationId);
 });
@@ -79,6 +81,7 @@ it('updates queue status but never invokes an old page callback after navigation
   const view = mount();
   const invalidate = vi.spyOn(view.client, 'invalidateQueries');
   fireEvent.click(screen.getByRole('menuitem'));
+  fireEvent.click(screen.getByRole('button', { name: '确认移动' }));
   view.unmount();
   finish(receipt);
   await waitFor(() =>
@@ -87,4 +90,19 @@ it('updates queue status but never invokes an old page callback after navigation
     }),
   );
   expect(view.accepted).not.toHaveBeenCalled();
+});
+
+it('describes the move and returns focus without sending when cancelled', () => {
+  mount();
+  const trigger = screen.getByRole('menuitem');
+  trigger.focus();
+  fireEvent.click(trigger);
+  const decision = screen.getByRole('alertdialog', { name: '发送到照片' });
+  expect(decision).toHaveTextContent('将 2 项从「素材」移到「照片」');
+  expect(decision).toHaveTextContent('也不会放入回收站');
+  const cancel = screen.getByRole('button', { name: '取消' });
+  expect(cancel).toHaveFocus();
+  fireEvent.click(cancel);
+  expect(trigger).toHaveFocus();
+  expect(enqueue).not.toHaveBeenCalled();
 });

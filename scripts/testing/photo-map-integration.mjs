@@ -414,9 +414,13 @@ try {
   assert.equal(deferred.snapshotId, old.snapshotId);
   const stateKey = { ownerId_libraryMode: { ownerId: owner, libraryMode: 'PHOTO' } };
   await prisma.eaglePhotoMapState.update({ where: stateKey, data: { availableAt: new Date(0) } });
-  await runPhotoMapBuildStep(prisma); // fixed points prepared, no partial generation is public
+  assert.equal(await runPhotoMapBuildStep(prisma), 'MORE'); // Fixed points only.
   assert.equal((await rawService.clusters(owner, false, world)).snapshotId, old.snapshotId);
-  await refresh(owner);
+  for (let step = 0; step < 5; step++) {
+    assert.equal(await runPhotoMapBuildStep(prisma), 'MORE');
+  }
+  assert.equal((await rawService.clusters(owner, false, world)).partial, true);
+  assert.equal(await runPhotoMapBuildStep(prisma), 'FINISHED');
   const fresh = await rawService.clusters(owner, false, world);
   assert.equal(fresh.total, old.total + 1);
   assert.notEqual(fresh.snapshotId, old.snapshotId);
@@ -618,7 +622,7 @@ try {
   assert.equal(retryState.availableAt.getTime(), retryAt.getTime());
   assert.equal(
     await runPhotoMapBuildStep(prisma),
-    false,
+    'IDLE',
     'first-build bypass cannot skip an established retry deadline',
   );
   const visibilityBefore = retryState.visibilityVersion;

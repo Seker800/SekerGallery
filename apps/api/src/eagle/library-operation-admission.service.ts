@@ -296,7 +296,7 @@ export class LibraryOperationAdmissionService {
           const unavailable: string[] = [],
             alreadyRemoved: string[] = [];
           let skippedPrivate = false;
-          const activeIds: string[] = [];
+          const activeIds = input.kind === 'TRASH' ? [] : ids;
           if (input.kind === 'TRASH') {
             for (const { rows: part } of databaseBatches(
               ids,
@@ -325,7 +325,7 @@ export class LibraryOperationAdmissionService {
             // unavailable selection retains the same owner/private 404 contract.
             if (!activeIds.length && !alreadyRemoved.length)
               throw new NotFoundException('一个或多个素材不存在。');
-          } else activeIds.push(...ids);
+          }
           for (const { rows: ids } of databaseBatches(
             activeIds,
             DATABASE_STATEMENTS.operationTrashTargets,
@@ -339,44 +339,19 @@ export class LibraryOperationAdmissionService {
             );
             for (const resource of part) resourcesById.set(resource.id, resource);
           }
-          const rows: Array<{
-            id: string;
-            livePhotoIdentifier: string | null;
-            isPrivate: boolean;
-            mimeType: string;
-            lifecycleStatus: string;
-          }> = [];
-          const resourceIds = [...resourcesById.keys()];
-          for (const { rows: ids } of databaseBatches(
-            resourceIds,
-            DATABASE_STATEMENTS.operationAssetLookup,
-          )) {
-            rows.push(
-              ...(await tx.eagleAsset.findMany({
-                where: {
-                  id: { in: ids },
-                  ownerId: principal.sub,
-                  libraryMode: this.libraryMode,
-                },
-                select: {
-                  id: true,
-                  livePhotoIdentifier: true,
-                  isPrivate: true,
-                  mimeType: true,
-                  lifecycleStatus: true,
-                },
-              })),
-            );
+          const rows = [...resourcesById.values()];
+          if (input.kind === 'SEND') {
+            // Validate the submitted ids, not automatically paired motion files.
+            // Every batch has passed its visibility checks before reporting media errors.
+            for (const id of ids) {
+              const row = resourcesById.get(id);
+              if (!row) throw new NotFoundException('一个或多个素材不存在。');
+              if (!row.mimeType.startsWith('image/'))
+                throw new ConflictException('发送只支持图片；请先排除视频或音频。');
+              if (row.lifecycleStatus !== 'READY')
+                throw new ConflictException('请等待图片处理完成后发送。');
+            }
           }
-          const rowsById = new Map(rows.map((row) => [row.id, row]));
-          if (
-            input.kind === 'SEND' &&
-            ids.some((id) => {
-              const row = rowsById.get(id);
-              return !row || !row.mimeType.startsWith('image/') || row.lifecycleStatus !== 'READY';
-            })
-          )
-            throw new ConflictException('请等待图片处理完成后发送。');
           const isPrivate =
             skippedPrivate ||
             rows.some((row) => row.isPrivate) ||
@@ -403,11 +378,10 @@ export class LibraryOperationAdmissionService {
           for (const row of rows) {
             const key = row.livePhotoIdentifier ? `live:${row.livePhotoIdentifier}` : row.id;
             const group = groups.get(key) ?? [];
-            const resource = resourcesById.get(row.id)!;
             group.push({
-              id: resource.id,
-              mediaRevision: resource.mediaRevision,
-              rowVersion: resource.rowVersion,
+              id: row.id,
+              mediaRevision: row.mediaRevision,
+              rowVersion: row.rowVersion,
             });
             groups.set(key, group);
           }

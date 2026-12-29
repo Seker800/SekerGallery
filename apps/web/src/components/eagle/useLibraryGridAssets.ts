@@ -20,15 +20,18 @@ export function useLibraryGridAssets(
     assetStore.getSnapshot,
     assetStore.getSnapshot,
   );
+  const visibilityRevision = workspaceCache.operations.visibilityRevision;
   const loadedAssets = useMemo(() => {
     const uniqueAssets = new Map<string, EagleAssetListItem>();
-    pages?.forEach((page) => {
-      assetStore.getMany(page.assetIds).forEach((item) => {
-        if (workspaceCache.operations.visible(item.id, libraryView === 'TRASH'))
-          uniqueAssets.set(item.id, item);
-      });
-    });
+    for (const page of pages ?? []) {
+      for (const id of page.assetIds) {
+        if (uniqueAssets.has(id) || !workspaceCache.operations.visible(id, libraryView === 'TRASH'))
+          continue;
+        const asset = assetStore.get(id);
+        if (asset) uniqueAssets.set(id, asset);
+      }
+    }
     return [...uniqueAssets.values()];
-  }, [assetStore, assetStoreRevision, pages, workspaceCache, operationRevision, libraryView]);
-  return { loadedAssets, operationRevision, assetStoreRevision };
+  }, [assetStore, assetStoreRevision, pages, workspaceCache, visibilityRevision, libraryView]);
+  return { loadedAssets, operationRevision, visibilityRevision, assetStoreRevision };
 }

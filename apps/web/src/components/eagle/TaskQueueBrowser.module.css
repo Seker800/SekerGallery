@@ -151,3 +151,6 @@
   font-size: 11px;
   color: var(--ui-muted);
 }
+.browser tbody tr {
+  cursor: pointer;
+}

@@ -257,3 +257,85 @@ describe('LibraryUploadQueue', () => {
     queue.dispose();
   });
 });
+
+it('shares four slots across a simulated 10k backlog and a new single without starving the backlog', async () => {
+  const queue = createQueue();
+  const releases: Array<() => void> = [];
+  let active = 0,
+    peak = 0;
+  const started: string[] = [];
+  const run = async (input: File) => {
+    started.push(input.name);
+    peak = Math.max(peak, ++active);
+    await new Promise<void>((resolve) => releases.push(resolve));
+    active--;
+  };
+  // Only names and sizes, no binary data, disk IO or HTTP.
+  const records = Array.from({ length: 10000 }, (_, i) => ({ name: String(i), size: 1 }) as File);
+  const bulk = queue.add(records, assetsKey, run);
+  await vi.waitFor(() => expect(started).toHaveLength(4));
+  const single = queue.add([{ name: 'new', size: 1 } as File], assetsKey, run);
+  releases.shift()!();
+  await vi.waitFor(() => expect(started).toHaveLength(5));
+  expect(started[4]).toBe('new');
+  releases.pop()!();
+  await single;
+  await vi.waitFor(() => expect(started[5]).toBe('4'));
+  expect(peak).toBe(4);
+  queue.clear();
+  releases.forEach((resolve) => resolve());
+  await bulk;
+  expect(queue.items).toHaveLength(0);
+  queue.dispose();
+});
+it('shows the first finalized file while later transfers are still running', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn(async () => undefined);
+  const queue = createQueue(refresh);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const done = queue.add(
+    [file('first'), file('later')],
+    assetsKey,
+    async (input) => {
+      if (input.name === 'later') await gate;
+      return { sessionId: input.name };
+    },
+    async (ids) => ids.map((id) => status(id, { status: 'COMPLETED', eagleAssetId: id })),
+  );
+  await vi.advanceTimersByTimeAsync(350);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  release();
+  await vi.advanceTimersByTimeAsync(2000);
+  await done;
+  expect(refresh).toHaveBeenCalledTimes(2);
+  queue.dispose();
+});
+
+it('checks a progressing tail promptly without polling a stalled queue at interactive speed', async () => {
+  vi.useFakeTimers();
+  const queue = createQueue();
+  let polls = 0;
+  const done = queue.add(
+    [file('a'), file('b'), file('c')],
+    assetsKey,
+    async (input) => ({ sessionId: input.name }),
+    async (ids) => {
+      polls++;
+      return ids.map((id) =>
+        id === 'a' || polls >= 3
+          ? status(id, { status: 'COMPLETED', eagleAssetId: id })
+          : status(id),
+      );
+    },
+  );
+  await vi.advanceTimersByTimeAsync(650);
+  expect(polls).toBe(2);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(polls).toBe(2);
+  await vi.advanceTimersByTimeAsync(600);
+  await done;
+  queue.dispose();
+});

@@ -7,6 +7,7 @@ type Progress = Pick<
 
 /** Request pacing only: progress and explicit invalidation always restart fast observation. */
 export function createOperationPollSchedule() {
+  let localStartedAt: number | undefined;
   let signature = '',
     changedAt = 0,
     errorRevision = 0,
@@ -38,7 +39,19 @@ export function createOperationPollSchedule() {
       signature = next;
       changedAt = now;
     }
-    if (!pending && !rows?.some((row) => row.running || row.queued)) return false;
+    const active = rows?.some((row) => row.running || row.queued);
+    if (!pending || !active) localStartedAt = undefined;
+    if (!pending && !active) return false;
+    // Local batches often finish shortly after the coalesced admission read.
+    // Use the existing visible observer, then return to normal pacing even
+    // when a long-running task keeps making progress.
+    if (pending && active) {
+      localStartedAt ??= now;
+      const elapsed = now - localStartedAt;
+      const moving = rows?.some((row) => row.completed > 0 && (row.queued || row.running));
+      if (elapsed < 1000 || (moving && elapsed < 5000)) return 1000;
+      if (elapsed < 3500) return 2500;
+    }
     const unchangedFor = now - changedAt;
     return unchangedFor >= 30000 ? 10000 : 5000;
   };

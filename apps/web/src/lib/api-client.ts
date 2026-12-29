@@ -1,3 +1,4 @@
+import { LIBRARY_ROUTE } from '@sekereagle/library-core';
 import type { MessageId } from '../i18n';
 import { errorFromResponse } from './api-error';
 const REFRESH_PATH = '/api/auth/refresh';
@@ -86,6 +87,16 @@ async function fetchSessionResource(path: string, init: RequestInit): Promise<Re
   }
 }
 
+// Read-only projections use POST to carry lists and filters. Resetting the
+// desktop snapshot for these reads cancels a concurrent grid GET and forces
+// the query retry delay. Every write and unknown endpoint remains fenced.
+const projectionReads = new Set(
+  Object.values(LIBRARY_ROUTE).flatMap((route) =>
+    ['assets/filter-count', 'asset-updates', 'uploads/status-batch'].map(
+      (suffix) => '/api/' + route + '/' + suffix,
+    ),
+  ),
+);
 export async function fetchWithBrowserSession(
   path: string,
   init?: RequestInit,
@@ -101,7 +112,12 @@ export async function fetchWithBrowserSession(
     loggingOut = true;
   }
   const desktop = libraryReader();
-  if ((init?.method ?? 'GET').toUpperCase() !== 'GET' && desktop?.resetMediaSnapshot)
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (
+    method !== 'GET' &&
+    desktop?.resetMediaSnapshot &&
+    !(method === 'POST' && projectionReads.has(path))
+  )
     await desktop.resetMediaSnapshot();
   if (path === '/api/auth/logout') {
     await refreshInFlight?.catch(() => undefined);

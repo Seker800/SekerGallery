@@ -1,3 +1,4 @@
+import { refreshLibraryFirstPages } from './library-first-page-refresh';
 import { defaultLibraryTransferTarget } from '@sekereagle/library-core';
 import { requiresPrivacyCacheClear } from '../../lib/workspace-refresh-policy';
 import { publishWorkspaceCommandCompletion } from '../../lib/workspace-refresh';
@@ -7,6 +8,8 @@ import { invalidateDesktopAssets } from '../../lib/desktop-cache';
 import { assetOperationProtocol } from '@sekereagle/library-core';
 import {
   createEagleQueryKeys,
+  eagleAssetListFilters,
+  eagleQuerySection,
   isEagleQuery,
   isEagleTaskCenterKey,
   isEagleAssetDetailKey,
@@ -25,6 +28,13 @@ import { createAssetOperationsApi } from '../../lib/asset-operations-api';
 import { getEagleWorkspaceCache } from './eagle-workspace-cache';
 import type { NormalizedEagleAssetPage } from './eagle-asset-entity-store';
 
+import {
+  assetMetadataChange,
+  metadataListMembershipSensitive,
+  ratingListMembershipSensitive,
+  tagListMembershipSensitive,
+} from './eagle-list-dependencies';
+type MetadataChange = NonNullable<ReturnType<typeof assetMetadataChange>> | 'all';
 type AssetListView = 'ACTIVE' | 'PRIVATE' | 'TRASH';
 
 /** Only facts that can change a cached derived file invalidate the desktop cache. */
@@ -62,7 +72,7 @@ export function getAssetOperationRefresher(client: QueryClient, ownerId: string)
 export class AssetOperationRefresher {
   private disposed = false;
   private readonly reading = new Set<string>();
-  private readonly dirtyMetadata = new Set<LibraryMode>();
+  private readonly dirtyMetadata = new Map<LibraryMode, Set<MetadataChange>>();
   private readonly destinationViews = new Map<LibraryMode, Set<AssetListView>>();
   private flushing: Promise<void> | undefined;
   private readonly handled = new WeakMap<object, Map<string, string>>();
@@ -70,9 +80,14 @@ export class AssetOperationRefresher {
     private readonly client: QueryClient,
     private readonly ownerId: string,
   ) {}
+  private markMetadata(mode: LibraryMode, change: MetadataChange = 'all') {
+    const changes = this.dirtyMetadata.get(mode) ?? new Set<MetadataChange>();
+    changes.add(change);
+    this.dirtyMetadata.set(mode, changes);
+  }
   schedule(mode: LibraryMode, _final: boolean) {
     if (this.disposed) return;
-    this.dirtyMetadata.add(mode);
+    this.markMetadata(mode);
     queueMicrotask(() => {
       void this.flush().catch(() => undefined);
     });
@@ -85,10 +100,13 @@ export class AssetOperationRefresher {
       while (this.dirtyMetadata.size && !this.reading.size && !this.disposed) {
         const modes = [...this.dirtyMetadata];
         this.dirtyMetadata.clear();
-        for (const mode of modes) {
-          await this.refreshMetadata(mode);
+        for (const [mode, changes] of modes) {
           const cache = getEagleWorkspaceCache(this.client, this.ownerId, mode);
+          // Another deletion may have finished while this edit was still in flight.
+          if (cache.operations.countOverride !== null) changes.add('all');
+          await this.refreshMetadata(mode, changes);
           if (
+            changes.has('all') &&
             this.client
               .getQueryCache()
               .findAll({ queryKey: createEagleQueryKeys(this.ownerId, mode).libraryCounts })
@@ -108,7 +126,13 @@ export class AssetOperationRefresher {
             // Cancel before invalidating because cancellation restores the prior state.
             await this.client.cancelQueries({ predicate });
             await this.client.invalidateQueries({ predicate, refetchType: 'none' });
-            const failed = await this.refreshFirstPages(mode, destinations);
+            const failed = await refreshLibraryFirstPages(
+              this.client,
+              this.ownerId,
+              () => cache.operations.epoch,
+              mode,
+              destinations,
+            );
             if (failed.size) this.addDestination(mode, [...failed]);
           }
         }
@@ -120,19 +144,30 @@ export class AssetOperationRefresher {
       this.flushing = undefined;
     }
   }
-  private async refreshMetadata(mode: LibraryMode) {
+  private async refreshMetadata(mode: LibraryMode, changes: ReadonlySet<MetadataChange>) {
     await this.client.invalidateQueries(
       {
-        predicate: (query) =>
-          (isEagleQuery(query.queryKey, this.ownerId, mode) ||
-            isEagleTaskCenterKey(query.queryKey, this.ownerId, mode)) &&
-          !isEagleOperationKey(query.queryKey, this.ownerId, mode) &&
-          !(
-            isEagleAssetListKey(query.queryKey, this.ownerId, mode) &&
-            query.state.data &&
-            typeof query.state.data === 'object' &&
-            'pages' in query.state.data
-          ),
+        predicate: ({ queryKey: key, state }) => {
+          if (isEagleTaskCenterKey(key, this.ownerId, mode)) return true;
+          if (
+            !isEagleQuery(key, this.ownerId, mode) ||
+            isEagleOperationKey(key, this.ownerId, mode)
+          )
+            return false;
+          if (!isEagleAssetListKey(key, this.ownerId, mode)) {
+            return changes.has('all') || eagleQuerySection(key) !== 'assets';
+          }
+          if (!state.data || typeof state.data !== 'object' || !('pages' in state.data))
+            return true;
+          // Receipt reconciliation owns ordinary pages. Requery only views where
+          // an edit can make a matching item enter or leave the current results.
+          const filters = eagleAssetListFilters(key);
+          return (
+            (changes.has('tags') && tagListMembershipSensitive(filters)) ||
+            (changes.has('fields') &&
+              (ratingListMembershipSensitive(filters) || metadataListMembershipSensitive(filters)))
+          );
+        },
         refetchType: 'active',
       },
       { cancelRefetch: false },
@@ -144,8 +179,7 @@ export class AssetOperationRefresher {
     const readRevision = cache.operations.getSnapshot();
     const changes = cache.operations,
       epoch = changes.epoch;
-    const intentVersion =
-      changes.entries.find((entry) => entry.id === summary.id)?.intentVersion ?? 0;
+    const intentVersion = changes.get(summary.id)?.intentVersion ?? 0;
     let done = this.handled.get(changes);
     if (!done) {
       done = new Map();
@@ -157,7 +191,7 @@ export class AssetOperationRefresher {
     if (done.get(summary.id) === `${epoch}:${intentVersion}:${signature}`) {
       // A terminal receipt remains applied even if its destination read failed.
       // Retry only on a later status/schedule event, never in the same flush loop.
-      for (const pendingMode of this.destinationViews.keys()) this.dirtyMetadata.add(pendingMode);
+      for (const pendingMode of this.destinationViews.keys()) this.markMetadata(pendingMode);
       await this.flush().catch(() => undefined);
       return;
     }
@@ -185,8 +219,7 @@ export class AssetOperationRefresher {
         if (
           this.disposed ||
           changes.epoch !== epoch ||
-          (changes.entries.find((entry) => entry.id === summary.id)?.intentVersion ?? 0) !==
-            intentVersion ||
+          (changes.get(summary.id)?.intentVersion ?? 0) !== intentVersion ||
           result.operation.running ||
           result.operation.queued
         )
@@ -197,13 +230,22 @@ export class AssetOperationRefresher {
         revision = result.revision;
         cursor = result.nextCursor ?? undefined;
       } while (cursor !== undefined);
+      let change: MetadataChange = 'all';
       if (actual.kind === 'METADATA_COMMAND' || actual.kind === 'BACKGROUND_COMMAND') {
         // Tag commands report whether they actually changed visibility; a plain tag
         // rename, color change or deletion must not flush the whole account's disk cache.
         const privacyTouched = requiresPrivacyCacheClear(actual.commandType, actual.privacyChanged);
         if (privacyTouched && mode === 'PHOTO') await this.clearPhotoPrivacyProjections(epoch);
 
-        if (actual.commandType !== 'DUPLICATE_IGNORE') await this.refreshLoadedFacts(mode, epoch);
+        if (
+          !privacyTouched &&
+          actual.kind === 'METADATA_COMMAND' &&
+          membership.size &&
+          receipts.every((receipt) => receipt.assetIds.every((id) => membership.has(id)))
+        )
+          change = assetMetadataChange(actual.commandType) ?? 'all';
+        if (actual.commandType !== 'DUPLICATE_IGNORE')
+          await this.refreshLoadedFacts(mode, epoch, change === 'all' ? undefined : membership);
         if (
           mode === 'PHOTO' &&
           (actual.commandType?.startsWith('PHOTO_GROUP') ||
@@ -235,7 +277,7 @@ export class AssetOperationRefresher {
       }
       if (actual.commandType)
         publishWorkspaceCommandCompletion(this.client, this.ownerId, mode, actual.commandType);
-      this.dirtyMetadata.add(mode);
+      this.markMetadata(mode, change);
       const membershipChange = assetOperationProtocol(actual.kind)?.membership;
       if (actual.completed > 0 && membershipChange === 'TRASH')
         this.addDestination(mode, ['TRASH']);
@@ -245,7 +287,7 @@ export class AssetOperationRefresher {
         this.addDestination(mode, ['ACTIVE', 'PRIVATE']);
       if (actual.kind === 'SEND') {
         const target = actual.targetMode ?? defaultLibraryTransferTarget(mode);
-        this.dirtyMetadata.add(target);
+        this.markMetadata(target);
         if (actual.completed > 0) this.addDestination(target, ['ACTIVE', 'PRIVATE']);
       }
     } catch (error) {
@@ -330,7 +372,11 @@ export class AssetOperationRefresher {
       }
     }
   }
-  private async refreshLoadedFacts(mode: LibraryMode, epoch: number) {
+  private async refreshLoadedFacts(
+    mode: LibraryMode,
+    epoch: number,
+    affected?: ReadonlyMap<string, AssetMembershipFact>,
+  ) {
     const cache = getEagleWorkspaceCache(this.client, this.ownerId, mode);
     const queries = this.client.getQueryCache().findAll({
       predicate: (query) =>
@@ -340,23 +386,22 @@ export class AssetOperationRefresher {
     const details = this.client
       .getQueryCache()
       .findAll({ predicate: (query) => isEagleAssetDetailKey(query.queryKey, this.ownerId, mode) });
-    const ids = [
-      ...new Set([
-        ...queries.flatMap((query) => {
-          const data = query.state.data as InfiniteData<NormalizedEagleAssetPage> | undefined;
-          return (
-            data?.pages.flatMap((page) => [
-              ...page.assetIds,
-              ...(page.photoStacks?.flatMap((stack) => stack.assetIds) ?? []),
-            ]) ?? []
-          );
-        }),
-        ...details.flatMap((query) => {
-          const data = query.state.data as { id?: string } | undefined;
-          return data?.id ? [data.id] : [];
-        }),
-      ]),
-    ];
+    const loaded = new Set<string>();
+    const include = (id: string) => {
+      if (!affected || affected.has(id)) loaded.add(id);
+    };
+    for (const query of queries) {
+      const data = query.state.data as InfiniteData<NormalizedEagleAssetPage> | undefined;
+      for (const page of data?.pages ?? []) {
+        page.assetIds.forEach(include);
+        for (const stack of page.photoStacks ?? []) stack.assetIds.forEach(include);
+      }
+    }
+    for (const query of details) {
+      const data = query.state.data as { id?: string } | undefined;
+      if (data?.id) include(data.id);
+    }
+    const ids = [...loaded];
     // Transport adapter for receipt reconciliation; business reads still use the workspace API.
     const api = createEagleApi(mode);
     // Bound response memory by page-sized transport batches; the user selection
@@ -414,75 +459,6 @@ export class AssetOperationRefresher {
     const destinations = this.destinationViews.get(mode) ?? new Set<AssetListView>();
     for (const view of views) destinations.add(view);
     this.destinationViews.set(mode, destinations);
-  }
-  private async refreshFirstPages(mode: LibraryMode, views: readonly AssetListView[]) {
-    const queries = this.client.getQueryCache().findAll({
-      predicate: (query) =>
-        query.isActive() &&
-        views.some((view) => isEagleAssetListKey(query.queryKey, this.ownerId, mode, view)),
-    });
-    const failed = new Set<AssetListView>();
-    for (const query of queries) {
-      const data = query.state.data as InfiniteData<NormalizedEagleAssetPage, string> | undefined;
-      const fn = query.options.queryFn;
-      if (!data?.pages.length || typeof fn !== 'function') continue;
-      const cache = getEagleWorkspaceCache(this.client, this.ownerId, mode);
-      const epoch = cache.operations.epoch;
-      let page: NormalizedEagleAssetPage;
-      try {
-        page = await this.client.fetchQuery<NormalizedEagleAssetPage>({
-          queryKey: [...query.queryKey, 'operation-first-page'],
-          gcTime: 0,
-          staleTime: 0,
-          retry: 2,
-          queryFn: async ({ signal }) =>
-            (await fn({
-              client: this.client,
-              queryKey: query.queryKey,
-              signal,
-              pageParam: data.pageParams[0],
-              direction: 'forward',
-              meta: query.meta,
-            })) as NormalizedEagleAssetPage,
-        });
-      } catch {
-        for (const view of views)
-          if (isEagleAssetListKey(query.queryKey, this.ownerId, mode, view)) failed.add(view);
-        continue;
-      }
-      if (
-        cache.operations.epoch !== epoch ||
-        this.client.getQueryCache().get(query.queryHash) !== query
-      )
-        continue;
-      this.client.setQueryData<InfiniteData<NormalizedEagleAssetPage, string>>(
-        query.queryKey,
-        (current) => {
-          if (!current?.pages.length) return current;
-          const first = current.pages[0];
-          const ids = new Set(page.assetIds);
-          return {
-            ...current,
-            pages: [
-              {
-                ...first,
-                assetIds: [...page.assetIds, ...first.assetIds.filter((id) => !ids.has(id))],
-                photoStacks: [
-                  ...new Map(
-                    [...(first.photoStacks ?? []), ...(page.photoStacks ?? [])].map((stack) => [
-                      stack.id,
-                      stack,
-                    ]),
-                  ).values(),
-                ],
-              },
-              ...current.pages.slice(1),
-            ],
-          };
-        },
-      );
-    }
-    return failed;
   }
   dispose() {
     this.disposed = true;

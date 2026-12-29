@@ -73,6 +73,11 @@
   position: fixed;
   z-index: 41;
   width: 190px;
+  left: min(var(--menu-x), calc(100vw - 198px));
+  top: var(--menu-y);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  translate: 0 min(0px, calc(100dvh - var(--menu-y) - 100% - 8px));
   padding: 6px;
   border: 1px solid rgb(255 255 255 / 11%);
   border-radius: var(--ui-radius-control);

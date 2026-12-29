@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLibraryNoticeTimer } from './useLibraryNoticeTimer';
 import { t } from '../../i18n';
 import styles from './LibraryUndoToast.module.css';
 
@@ -13,25 +13,9 @@ export function LibraryUndoToast({
   onDismiss: () => void;
   durationMs?: number;
 }) {
-  const [paused, setPaused] = useState(false);
-  const remaining = useRef(durationMs);
-  useEffect(() => {
-    if (paused) return undefined;
-    const startedAt = Date.now();
-    const timer = window.setTimeout(onDismiss, remaining.current);
-    return () => {
-      window.clearTimeout(timer);
-      remaining.current = Math.max(0, remaining.current - (Date.now() - startedAt));
-    };
-  }, [onDismiss, paused]);
+  const timer = useLibraryNoticeTimer(durationMs, onDismiss);
   return (
-    <div
-      className={styles.toast}
-      role="status"
-      aria-live="polite"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-    >
+    <div className={styles.toast} role="status" aria-live="polite" {...timer}>
       <span>{message}</span>
       <button
         type="button"

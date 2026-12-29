@@ -7,6 +7,7 @@ export function EagleSelectionToolbar({
   selecting,
   count,
   onToggle,
+  onClear,
   onActions,
   onPreview,
   onBatchEdit,
@@ -16,6 +17,7 @@ export function EagleSelectionToolbar({
   selecting: boolean;
   count: number;
   onToggle: () => void;
+  onClear?: () => void;
   onActions: (event: MouseEvent<HTMLButtonElement>) => void;
   onPreview?: () => void;
   onBatchEdit?: () => void;
@@ -41,11 +43,16 @@ export function EagleSelectionToolbar({
             ? t('点选要管理的图片')
             : ''}
       </span>
+      {!selecting && count > 0 && onClear && (
+        <button type="button" aria-label={t('取消选择')} title={t('取消选择')} onClick={onClear}>
+          <IconX size={17} />
+        </button>
+      )}
       {onSelectAllMatching && count > 0 && (!compact || active) && (
         <button type="button" onClick={onSelectAllMatching}>
           {resolvingCount === null || resolvingCount === undefined
             ? t('选择全部匹配项')
-            : t('正在选择 {{value1}} 项…', { value1: resolvingCount })}
+            : t('取消选择全部（已读取 {{count}} 项）', { count: resolvingCount })}
         </button>
       )}
       {onPreview && (!compact || active) && (

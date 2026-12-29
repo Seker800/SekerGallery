@@ -1,5 +1,7 @@
 # SekerGallery desktop client
 
+> 状态：现行 | 核验日期：2026-12-16 | 对应提交：基于 bf25c6e4 的桌面 0.1.11 拖出改动
+
 ## 2026-11-02 paired production release: client 0.1.9
 
 The web/API/independent executors are now deployed, and Windows x64 portable plus macOS arm64/x64 DMGs are available at `/downloads/desktop/`. The client combines the scoped PHOTO drag bridge, complete version display, WASM compatibility, native Windows frame and both-mode cache/list reuse. Existing installed apps are not automatically replaced; quit Windows and replace the executable while preserving `SekerEagleData`.
@@ -48,14 +50,13 @@ Dragging an unselected library thumbnail exports that asset's original file. Dra
 thumbnail exports the complete selection in the library's visible order. The browser build keeps
 cards non-draggable; only the desktop bridge can request a native file drag.
 
-One native drag can contain up to 100 originals. Requests are paced below the original-download
-burst limit so a selection of small files does not fail partway through with rate limiting.
-
-The renderer sends validated asset IDs, never a URL or local path. The main process downloads each
-original with the authenticated desktop session into an owner-and-deployment-isolated temporary
-directory, then gives those local paths to the operating system. These exact-byte exports are not
-part of the persistent derivative media cache. Partial batches are removed on failure, completed
-batches expire after one hour, and stale batches are cleaned at the next desktop startup.
+The renderer sends validated asset IDs and a library mode. The main process resolves paths
+inside a temporary directory isolated by owner and deployment. Desktop 0.1.11 reuses local
+screenshots and recordings in Temporary when the current account, upload receipt and authenticated
+library snapshot agree on the original. Private, deleted or revised items cannot use this shortcut.
+Only missing or ineligible items go through the authenticated original downloader. The main process
+preserves order, resolves duplicate filenames and checks local authorization again before handoff.
+Failed batches are removed together. Completed batches expire after one hour.
 
 The operating system requires every dragged file to exist locally before a native drag begins. The
 renderer therefore owns one outbound-drag session and starts preparation only after an explicit drag
@@ -64,9 +65,7 @@ serialized, and the native drag starts as soon as that exact selection is ready.
 aborts any active network transfer, and a prepared token that loses its gesture is discarded immediately
 instead of waiting for the one-hour safety expiry. Outbound file drags are explicitly excluded from the page-level import state machine,
 so returning across the app window cannot display the import overlay or upload an exported file.
-Successful preparation and duplicate imports do not add persistent status rows to the library; only
-actionable drag failures remain visible. Native drags use the operating system's normal-sized icon
-for the prepared original instead of the app's large artwork.
+Local captures use a small preloaded drag icon. Downloads use the operating system's file icon.
 
 The image viewer's context menu also provides **Save As…** in the desktop client. It downloads the
 same authenticated, exact-byte original into the isolated temporary export area, opens the native

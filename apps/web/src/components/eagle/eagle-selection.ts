@@ -59,10 +59,11 @@ export function applyEagleSelection({
   }
 
   const selected = new Set(selectedIds);
-  if (selected.has(clickedId)) selected.delete(clickedId);
-  else selected.add(clickedId);
-  const nextIds = orderedIds.filter((id) => selected.has(id));
-  const clickedRemainsSelected = selected.has(clickedId);
+  const clickedRemainsSelected = !selected.delete(clickedId);
+  if (clickedRemainsSelected) selected.add(clickedId);
+  // Emit loaded items in grid order, then retain the selected off-page items.
+  const nextIds = orderedIds.filter((id) => selected.delete(id));
+  for (const id of selected) nextIds.push(id);
   const nextActiveId = clickedRemainsSelected
     ? clickedId
     : activeId === clickedId

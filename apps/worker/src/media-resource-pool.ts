@@ -165,10 +165,9 @@ export class MediaResourcePool {
       clearPreviousMemoryWait();
       this.memoryUsedMiB += memory;
       this.claiming[resource]--;
-      if (resource !== 'REMOTE_MEDIA') this.pendingWake[resource] = false;
-      else if (this.claiming[resource] === 0 && this.pendingWake[resource]) {
+      if (this.claiming[resource] === 0 && this.pendingWake[resource]) {
         this.pendingWake[resource] = false;
-        if (this.occupied[resource] < this.remoteMediaConcurrency) this.wake();
+        if (this.occupied[resource] < limit) this.wake();
       }
       void Promise.resolve()
         .then(() => run(job))
@@ -180,19 +179,13 @@ export class MediaResourcePool {
         });
       return true;
     };
-    if (resource === 'REMOTE_MEDIA') {
-      // Each slot is reserved synchronously before awaiting its database claim.
-      // Ready siblings may compute while another claim is waiting on IO.
-      await Promise.all(
-        Array.from({ length: slots }, () =>
-          this.occupied[resource] < limit ? claimOne() : Promise.resolve(false),
-        ),
-      );
-      return;
-    }
-    for (let i = 0; i < slots; i++) {
-      if (this.occupied[resource] >= limit || !(await claimOne())) return;
-    }
+    // Each slot is reserved synchronously before awaiting its database claim.
+    // Ready siblings may compute while another claim is waiting on IO.
+    await Promise.all(
+      Array.from({ length: slots }, () =>
+        this.occupied[resource] < limit ? claimOne() : Promise.resolve(false),
+      ),
+    );
   }
 
   private releaseEmptyClaim(resource: MediaResource) {

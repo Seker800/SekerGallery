@@ -12,7 +12,7 @@ function transitionLabel(event: TaskTransitionEvent) {
     return event.fromStatus === 'PROCESSING' ? t('中断后恢复') : t('开始处理');
   if (event.toStatus === 'FAILED') return t('失败');
   if (event.toStatus === 'COMPLETED') return t('已完成');
-  return t('排队ing');
+  return t('等待执行');
 }
 export function TaskTransitionHistory({
   mode,

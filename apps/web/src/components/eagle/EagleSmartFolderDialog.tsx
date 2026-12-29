@@ -1,3 +1,4 @@
+import { LibraryFormDialog } from '../library/LibraryFormDialog';
 import { currentTimeZone } from '@sekereagle/library-core';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
 import { t } from '../../i18n';
@@ -97,7 +98,7 @@ export function EagleSmartFolderDialog({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const normalized = name.normalize('NFKC').trim();
-    if (!normalized) return;
+    if (pending || !normalized) return;
     onSave({ name: normalized, query: savedQuery });
   };
   const toggleSemantic = (enabled: boolean) => {
@@ -110,19 +111,13 @@ export function EagleSmartFolderDialog({
     setQuery((current) => withSemanticIntent(current, { text, breadth: 'BALANCED' }));
   };
   return (
-    <div
-      className={styles.backdrop}
-      role="presentation"
-      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    <LibraryFormDialog
+      label={mode === 'edit' ? t('修改规则') : t('新建智能文件夹')}
+      descriptionId="smart-folder-description"
+      dismissOnBackdrop={false}
+      onClose={onClose}
     >
-      <form
-        className={styles.dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="smart-folder-title"
-        aria-describedby="smart-folder-description"
-        onSubmit={submit}
-      >
+      <form className={styles.dialog} onSubmit={submit}>
         <header>
           <div className={styles.headerIdentity}>
             <span className={styles.headerIcon}>
@@ -149,7 +144,7 @@ export function EagleSmartFolderDialog({
           <label className={styles.nameField}>
             <span>{t('智能文件夹名称')}</span>
             <input
-              autoFocus
+              data-initial-focus
               aria-label={t('智能文件夹名称')}
               maxLength={64}
               value={name}
@@ -232,7 +227,11 @@ export function EagleSmartFolderDialog({
               ) : null}
             </section>
           )}
-          {error && <p className={styles.error}>{error}</p>}
+          {error && (
+            <p className={styles.error} role="alert">
+              {error}
+            </p>
+          )}
         </div>
         <footer>
           <span className={styles.conditionSummary} role="status" aria-live="polite">
@@ -260,11 +259,11 @@ export function EagleSmartFolderDialog({
               aria-label={t('保存智能文件夹')}
               disabled={!name.trim() || pending}
             >
-              {' ' + t('保存设置') + ' '}
+              {pending ? t('正在提交…') : t('保存设置')}
             </button>
           </div>
         </footer>
       </form>
-    </div>
+    </LibraryFormDialog>
   );
 }

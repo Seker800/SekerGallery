@@ -1,4 +1,3 @@
-import { createEagleQueryKeys } from './eagle-query-keys';
 import { ApiError } from '../../lib/api-error';
 import { createDuplicatesApi } from '../../lib/eagle-duplicates-api';
 import { useRef } from 'react';
@@ -31,7 +30,7 @@ export function useAssetOperationActions() {
           client,
           ownerId,
           operation.libraryMode,
-        ).operations.entries.find((row) => row.id === operation.id);
+        ).operations.get(operation.id);
         if (!(error instanceof ApiError) || error.status !== 404 || !tracked?.pending) throw error;
         // A timed-out admission may still commit. Confirm the same idempotent
         // intent before compensating it; never infer cancellation from a 404 race.
@@ -47,15 +46,13 @@ export function useAssetOperationActions() {
       }
     },
     onSuccess: (result, { operation, action }) => {
-      const changes = getEagleWorkspaceCache(client, ownerId, operation.libraryMode).operations;
+      const cache = getEagleWorkspaceCache(client, ownerId, operation.libraryMode);
+      const changes = cache.operations;
       if (action === 'undo') {
         changes.setUndo(operation.id, result.id);
         changes.begin(result.id, 'RESTORE', []);
       } else if (action === 'retry') changes.resume(operation.id);
-      changes.observe(result);
-      void client.invalidateQueries({
-        queryKey: createEagleQueryKeys(ownerId, operation.libraryMode).operations,
-      });
+      cache.observeAccepted(result);
     },
   });
 }

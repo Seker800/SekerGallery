@@ -1,3 +1,4 @@
+import { ApiError } from '../../lib/api-error';
 import { createEagleQueryKeys } from './eagle-query-keys';
 import { renderInWorkspace as render } from '../../test/render-in-workspace';
 import type { OriginalFileTarget } from '../../lib/original-file-export';
@@ -877,6 +878,7 @@ describe('SekerEaglePage', () => {
     renderPage();
     fireEvent.contextMenu(await screen.findByRole('button', { name: /Owl Reference/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: '发送到照片' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认移动' }));
     await waitFor(() =>
       expect(enqueueAssetOperationMock).toHaveBeenCalledWith({
         kind: 'SEND',
@@ -891,6 +893,24 @@ describe('SekerEaglePage', () => {
     expect(sendEagleAssetsMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '查看进度' }));
     expect(await screen.findByTestId('eagle-processing-page')).toBeInTheDocument();
+  });
+
+  it('reports definitive send rejection in its dialog only and leaves no nonexistent task to retry', async () => {
+    enqueueAssetOperationMock.mockRejectedValueOnce(new ApiError('发送只支持图片', 409, null));
+    renderPage();
+    const first = await screen.findByRole('button', { name: /Owl Reference/ });
+    fireEvent.contextMenu(first);
+    fireEvent.click(screen.getByRole('menuitem', { name: '发送到照片' }));
+    const prompt = screen.getByRole('alertdialog', { name: '发送到照片' });
+    const counts = countEagleAssetsMock.mock.calls.length;
+    fireEvent.click(within(prompt).getByRole('button', { name: '确认移动' }));
+    expect(await within(prompt).findByRole('alert')).toHaveTextContent('发送只支持图片');
+    fireEvent.click(within(prompt).getByRole('button', { name: '取消' }));
+    expect(screen.queryByText('发送只支持图片')).toBeNull();
+    expect(screen.queryByRole('button', { name: '查看进度' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '重试未完成项' })).toBeNull();
+    expect(countEagleAssetsMock).toHaveBeenCalledTimes(counts);
+    expect(first).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('keeps the send action visible and explains why a video cannot be sent', async () => {
@@ -1562,6 +1582,18 @@ describe('SekerEaglePage', () => {
       });
     });
 
+    expect(await screen.findByText('已从 1 项素材移除「灵感」')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '撤销' }));
+    await waitFor(() =>
+      expect(batchChangeEagleManualTagsMock).toHaveBeenLastCalledWith({
+        assetIds: ['asset-1'],
+        addTagIds: [assignedTag.id],
+        removeTagIds: [],
+      }),
+    );
+    await waitFor(() =>
+      expect(within(inspector).getByRole('button', { name: '添加人工标签' })).toBeEnabled(),
+    );
     fireEvent.click(within(inspector).getByRole('button', { name: '添加人工标签' }));
     const picker = screen.getByRole('dialog', { name: '添加标签' });
     fireEvent.click(within(picker).getByRole('checkbox', { name: '灵感' }));
@@ -1598,7 +1630,6 @@ describe('SekerEaglePage', () => {
       nextCursor: null,
     });
     getEagleAssetMock.mockResolvedValue(secondAsset);
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     renderPage();
 
     fireEvent.click(await screen.findByRole('button', { name: /Owl Reference/ }));
@@ -1613,13 +1644,17 @@ describe('SekerEaglePage', () => {
     expect(within(inspector).getByText('未分类 · 2/2')).toBeInTheDocument();
 
     fireEvent.click(within(inspector).getByRole('button', { name: '清空所有人工标签' }));
-    expect(confirm).toHaveBeenCalledWith(
-      '将清除 2 项素材上的全部人工标签，共涉及 2 个不同标签。AI 自动标签不受影响。确认继续？',
+    const decision = screen.getByRole('alertdialog', { name: '清空所有人工标签' });
+    expect(decision).toHaveTextContent(
+      '将清除 2 项素材上的全部人工标签，共涉及 2 个不同标签。AI 自动标签不受影响。',
     );
+    fireEvent.click(within(decision).getByRole('button', { name: '取消' }));
     expect(batchChangeEagleManualTagsMock).not.toHaveBeenCalled();
 
-    confirm.mockReturnValue(true);
     fireEvent.click(within(inspector).getByRole('button', { name: '清空所有人工标签' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: '清空所有人工标签' }),
+    );
     await waitFor(() => {
       expect(batchChangeEagleManualTagsMock).toHaveBeenCalledWith({
         assetIds: ['asset-1', 'asset-2'],
@@ -1725,7 +1760,7 @@ describe('SekerEaglePage', () => {
     const menu = screen.getByRole('menu', { name: '素材操作' });
     expect(menu).toHaveTextContent('已选择 1 项');
     expect(within(menu).queryByRole('menuitem', { name: '添加标签 灵感' })).not.toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: '删除人工标签' })).toBeDisabled();
+    expect(within(menu).getByRole('menuitem', { name: '移除人工标签' })).toBeDisabled();
     fireEvent.click(within(menu).getByRole('menuitem', { name: '添加标签' }));
     const picker = screen.getByRole('dialog', { name: '添加标签' });
     fireEvent.click(within(picker).getByRole('checkbox', { name: '灵感' }));
@@ -1758,7 +1793,7 @@ describe('SekerEaglePage', () => {
       '另存为…',
       '复制到剪贴板',
       '添加标签',
-      '删除人工标签',
+      '移除人工标签',
       '删除所选素材',
     ];
     const card = await screen.findByRole('button', { name: /Owl Reference/ });
@@ -1801,6 +1836,8 @@ describe('SekerEaglePage', () => {
         removeTagIds: [],
       }),
     );
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    fireEvent.contextMenu(card, { clientX: 180, clientY: 120 });
     await screen.findByRole('menuitem', { name: '已收藏' });
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     getEagleAssetMock.mockResolvedValue({ ...asset, manualTags: [favorite] });
@@ -1933,15 +1970,15 @@ describe('SekerEaglePage', () => {
     fireEvent.contextMenu(secondCard, { clientX: 180, clientY: 120 });
     fireEvent.click(
       within(screen.getByRole('menu', { name: '素材操作' })).getByRole('menuitem', {
-        name: '删除人工标签',
+        name: '移除人工标签',
       }),
     );
 
-    const picker = screen.getByRole('dialog', { name: '删除人工标签' });
+    const picker = screen.getByRole('dialog', { name: '移除人工标签' });
     expect(within(picker).getByText('灵感 · 2/2')).toBeInTheDocument();
     expect(within(picker).getByText('未分类 · 1/2')).toBeInTheDocument();
     fireEvent.click(within(picker).getByRole('checkbox', { name: '灵感' }));
-    fireEvent.click(within(picker).getByRole('button', { name: '从 2 项素材删除 1 个标签' }));
+    fireEvent.click(within(picker).getByRole('button', { name: '从 2 项素材移除 1 个标签' }));
 
     await waitFor(() =>
       expect(batchChangeEagleManualTagsMock).toHaveBeenCalledWith({
@@ -2285,6 +2322,161 @@ describe('SekerEaglePage', () => {
       expect.objectContaining({ cursor: undefined, limit: undefined }),
       expect.objectContaining({ trash: false, signal: expect.any(AbortSignal) }),
     );
+  });
+
+  it('keeps shortcuts inside the current layer and makes help available without a selection', async () => {
+    renderPage();
+    const card = await screen.findByRole('button', { name: /Owl Reference/ });
+    fireEvent.keyDown(window, { key: '?' });
+    const dialog = screen.getByRole('alertdialog', { name: '键盘快捷键' });
+    fireEvent.keyDown(dialog, { key: 'a', ctrlKey: true });
+    expect(card).toHaveAttribute('aria-pressed', 'false');
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    fireEvent.click(card, { ctrlKey: true });
+    fireEvent.keyDown(window, { key: '?' });
+    const help = screen.getByRole('alertdialog');
+    fireEvent.keyDown(help, { key: 't' });
+    fireEvent.keyDown(help, { key: 'Delete' });
+    expect(screen.queryByRole('dialog', { name: '添加标签' })).toBeNull();
+    expect(fireEvent.keyDown(help, { key: 'Escape' })).toBe(true);
+    expect(card).toHaveAttribute('aria-pressed', 'true');
+    fireEvent(help, new Event('cancel', { cancelable: true }));
+    fireEvent.keyDown(card, { key: 'Escape' });
+    expect(card).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(card);
+    fireEvent.keyDown(card, { key: '3', metaKey: true });
+    fireEvent.keyDown(card, { key: 'Delete', repeat: true });
+    fireEvent.keyDown(card, { key: 'Backspace', isComposing: true });
+    fireEvent.keyDown(card, { key: 'Escape' });
+    expect(card).toHaveAttribute('aria-pressed', 'false');
+    await act(async () => {});
+    expect(enqueueAssetOperationMock).not.toHaveBeenCalled();
+    expect(batchUpdateEagleAssetsMock).not.toHaveBeenCalled();
+  });
+
+  it('aligns arrow navigation with selection and extends from the same anchor', async () => {
+    listEagleAssetsMock.mockResolvedValue({
+      items: [asset, { ...asset, id: 'asset-2', displayName: 'Other' }],
+      nextCursor: null,
+    });
+    renderPage();
+    const first = await screen.findByRole('button', { name: /Owl Reference/ });
+    const second = screen.getByRole('button', { name: /Other/ });
+    first.focus();
+    fireEvent.click(first);
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(second).toHaveFocus();
+    expect(second).toHaveAttribute('aria-pressed', 'true');
+    expect(first).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.keyDown(second, { key: 'ArrowLeft', shiftKey: true });
+    expect(first).toHaveAttribute('aria-pressed', 'true');
+    expect(second).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('preserves resolved off-page ids in the workspace, including after a toggle', async () => {
+    listEagleAssetsMock.mockResolvedValue({
+      items: [asset, { ...asset, id: 'asset-2', displayName: 'Other' }],
+      nextCursor: 'more',
+    });
+    resolveEagleAssetSelectionMock.mockResolvedValueOnce({
+      items: [asset.id, 'asset-2', 'unloaded'].map((assetId) => ({ assetId, rowVersion: 1 })),
+      nextCursor: null,
+    });
+    renderPage();
+    const first = await screen.findByRole('button', { name: /Owl Reference/ });
+    fireEvent.click(first, { ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: '选择全部匹配项' }));
+    await screen.findByText('已选择 3 项');
+    fireEvent.click(first, { ctrlKey: true });
+    expect(screen.getByText('已选择 2 项')).toBeVisible();
+    fireEvent.keyDown(window, { key: 't' });
+    expect(screen.getByRole('dialog', { name: '添加标签' })).toHaveTextContent('2 项');
+  });
+
+  it('keeps off-page picks on select-all and confirms every id before a cross-library move', async () => {
+    listEagleAssetsMock.mockResolvedValue({
+      items: [asset, { ...asset, id: 'asset-2', displayName: 'Other' }],
+      nextCursor: 'more',
+    });
+    resolveEagleAssetSelectionMock.mockResolvedValueOnce({
+      items: [asset.id, 'asset-2', 'unloaded'].map((assetId) => ({ assetId, rowVersion: 1 })),
+      nextCursor: null,
+    });
+    renderPage();
+    const first = await screen.findByRole('button', { name: /Owl Reference/ });
+    fireEvent.click(first, { ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: '选择全部匹配项' }));
+    await screen.findByText('已选择 3 项');
+    fireEvent.keyDown(window, { key: 'a', metaKey: true });
+    expect(screen.getByText('已选择 3 项')).toBeVisible();
+    fireEvent.click(first, { ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'a', ctrlKey: true });
+    expect(screen.getByText('已选择 3 项')).toBeVisible();
+    expect(resolveEagleAssetSelectionMock).toHaveBeenCalledTimes(1);
+    fireEvent.contextMenu(first);
+    expect(screen.getByRole('menuitem', { name: '收藏全部所选' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('menuitem', { name: '发送到照片' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('其中 1 项尚未加载');
+    expect(enqueueAssetOperationMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '确认移动' }));
+    await waitFor(() =>
+      expect(enqueueAssetOperationMock).toHaveBeenCalledWith({
+        kind: 'SEND',
+        assetIds: [asset.id, 'asset-2', 'unloaded'],
+        targetMode: 'PHOTO',
+        operationId: expect.any(String),
+      }),
+    );
+  });
+
+  it('does not replace a newer selection when a slow select-all response arrives', async () => {
+    let complete!: (response: unknown) => void;
+    resolveEagleAssetSelectionMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+    );
+    renderPage();
+    const first = await screen.findByRole('button', { name: /Owl Reference/ });
+    fireEvent.click(first, { ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: '选择全部匹配项' }));
+    await screen.findByRole('button', { name: /取消选择全部/ });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(resolveEagleAssetSelectionMock.mock.calls[0][1].signal.aborted).toBe(true);
+    await act(async () =>
+      complete({ items: [{ assetId: asset.id, rowVersion: 1 }], nextCursor: null }),
+    );
+    expect(first).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('retries only the failed next page and preserves selection', async () => {
+    listEagleAssetsMock
+      .mockResolvedValueOnce({ items: [asset], nextCursor: 'more' })
+      .mockRejectedValueOnce(new Error('暂时断开'))
+      .mockResolvedValueOnce({
+        items: [{ ...asset, id: 'asset-2', displayName: 'Other' }],
+        nextCursor: null,
+      });
+    renderPage();
+    const first = await screen.findByRole('button', { name: /Owl Reference/ });
+    fireEvent.click(first);
+    await act(async () =>
+      intersectionCallback?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      ),
+    );
+    const retry = await screen.findByRole('button', { name: '重试加载更多' });
+    expect(first).toBeVisible();
+    expect(listEagleAssetsMock).toHaveBeenCalledTimes(2);
+    fireEvent.click(retry);
+    await screen.findByRole('button', { name: /Other/ });
+    expect(first).toHaveAttribute('aria-pressed', 'true');
+    expect(listEagleAssetsMock.mock.calls.map(([filters]) => filters.cursor)).toEqual([
+      undefined,
+      'more',
+      'more',
+    ]);
   });
 
   it('moves focus between cards with the arrow keys', async () => {
@@ -3066,6 +3258,7 @@ describe('SekerEaglePage', () => {
       }),
     );
     fireEvent.click(screen.getByRole('menuitem', { name: '发送到素材' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认移动' }));
     await waitFor(() =>
       expect(enqueueAssetOperationMock).toHaveBeenCalledWith({
         kind: 'SEND',
@@ -3186,7 +3379,6 @@ describe('SekerEaglePage', () => {
         rowVersion: 1,
       },
     ]);
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPage();
 
     const folder = await screen.findByRole('treeitem', { name: '项目集合' });
@@ -3200,9 +3392,10 @@ describe('SekerEaglePage', () => {
 
     fireEvent.contextMenu(folder, { clientX: 20, clientY: 30 });
     fireEvent.click(screen.getByRole('menuitem', { name: '删除智能文件夹' }));
-    expect(confirm).toHaveBeenCalledWith(
-      expect.stringContaining('删除智能文件夹“项目集合”？素材本身不会被删除。'),
-    );
+    const decision = screen.getByRole('alertdialog', { name: '删除智能文件夹' });
+    expect(decision).toHaveTextContent('删除智能文件夹“项目集合”？素材本身不会被删除。');
+    expect(deleteEagleSmartFolderMock).not.toHaveBeenCalled();
+    fireEvent.click(within(decision).getByRole('button', { name: '删除' }));
     await waitFor(() => expect(deleteEagleSmartFolderMock).toHaveBeenCalledWith('folder-1'));
     await waitFor(() =>
       expect(screen.getByRole('treeitem', { name: '项目集合' })).toHaveAttribute(
@@ -3211,7 +3404,6 @@ describe('SekerEaglePage', () => {
       ),
     );
     expect(await screen.findByRole('heading', { name: '全部' })).toBeVisible();
-    confirm.mockRestore();
   });
 
   it.each(['MATERIAL', 'PHOTO'] as const)(

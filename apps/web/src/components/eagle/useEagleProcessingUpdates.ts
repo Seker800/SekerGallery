@@ -1,7 +1,7 @@
 import { useProgressQueryInterval } from '../../lib/useRefreshPolicy';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { useQuery, type QueryKey } from '@tanstack/react-query';
 import { type EagleAssetListItem } from '../../lib/eagle-api';
 import type { EagleAssetEntityStore } from './eagle-asset-entity-store';
 
@@ -10,6 +10,9 @@ export function getEagleProcessingPollInterval(
   successfulSyncs: number,
 ): number | false {
   if (visibility === 'hidden') return false;
+  // Session publication often finishes a fraction of a second before the grid image.
+  if (successfulSyncs === 0) return 450;
+  if (successfulSyncs === 1) return 1_200;
   return successfulSyncs < 3 ? 5_000 : 10_000;
 }
 
@@ -31,10 +34,9 @@ export function useEagleProcessingUpdates(input: {
   additionalProcessingAssetIds?: string[];
   enabled: boolean;
   assetStore: EagleAssetEntityStore;
-  assetsQueryKey: QueryKey;
+  onRegroup: (singleReady: boolean) => void;
   updatesQueryKey: (assetIds: string[]) => QueryKey;
 }) {
-  const queryClient = useQueryClient();
   const {
     libraryMode,
     api: { listEagleAssetUpdates },
@@ -60,7 +62,15 @@ export function useEagleProcessingUpdates(input: {
     queryKey: input.updatesQueryKey(processingAssetIds),
     queryFn: ({ signal }) => listEagleAssetUpdates(processingAssetIds, signal),
     enabled: input.enabled && visibility === 'visible' && processingAssetIds.length > 0,
-    refetchInterval: interval,
+    refetchInterval: (query) => {
+      const normal = interval(query);
+      if (normal === false || query.state.error) return normal;
+      const early = getEagleProcessingPollInterval(
+        visibility,
+        Math.max(0, query.state.dataUpdateCount - 1),
+      );
+      return early === false ? false : Math.min(early, normal);
+    },
     refetchOnWindowFocus: false,
     retry: false,
     refetchIntervalInBackground: false,
@@ -76,6 +86,6 @@ export function useEagleProcessingUpdates(input: {
           row.lifecycleStatus === 'READY' && (libraryMode === 'PHOTO' || row.livePhotoComponent),
       )
     )
-      void queryClient.invalidateQueries({ queryKey: input.assetsQueryKey });
-  }, [input.assetStore, input.assetsQueryKey, updatesQuery.data, libraryMode, queryClient]);
+      input.onRegroup(updates.length === 1);
+  }, [input.assetStore, input.onRegroup, updatesQuery.data, libraryMode]);
 }

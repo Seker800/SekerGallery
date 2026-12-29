@@ -1,6 +1,13 @@
+import {
+  databaseBatchSize,
+  DATABASE_STATEMENTS,
+} from '../../apps/api/dist/eagle/eagle-database-batches.js';
 import { observePrismaAdapter } from './database-query-probe.mjs';
 import { publishStoredEmbedding } from '../../apps/worker/dist/embedding-publication.js';
-import { EAGLE_EMBEDDING_MODEL } from '../../packages/vector-core/dist/index.js';
+import {
+  EAGLE_EMBEDDING_MODEL,
+  EAGLE_EMBEDDING_IDENTITY,
+} from '../../packages/vector-core/dist/index.js';
 import { AssetOperationWakeup } from '../../apps/api/dist/asset-operation-wakeup.js';
 import { OPERATION_SEND_CONCURRENCY } from '../../apps/api/dist/eagle/eagle-operation-settings.js';
 import { performance } from 'node:perf_hooks';
@@ -156,13 +163,7 @@ async function transferTestSpace() {
   }
   return prisma.eagleEmbeddingSpace.create({
     data: {
-      id: 'send-publication-test-space',
-      model: EAGLE_EMBEDDING_MODEL,
-      revision: 'synthetic-v1',
-      dimensions: 1024,
-      instructionVersion: 'image-retrieval-v1',
-      preprocessingVersion: 'preview-webp-v1',
-      normalized: true,
+      ...EAGLE_EMBEDDING_IDENTITY,
       isCurrent: true,
     },
   });
@@ -1239,8 +1240,11 @@ test('a 60000-item selection is one durable operation with bounded SQL batches a
     assert.equal(receipt.failed, 0);
     assert.equal(f.copies(), 0);
     assert(
-      admission.sql < 1000,
-      'admission queries must scale by internal chunks, not one query per resource',
+      admission.sql <=
+        Math.ceil(ids.length / databaseBatchSize(DATABASE_STATEMENTS.operationTrashTargets)) +
+          Math.ceil(ids.length / databaseBatchSize(DATABASE_STATEMENTS.operationItems)) +
+          10,
+      'ordinary admission needs one scoped projection and one item insert per database batch',
     );
   } finally {
     await prisma.eagleAssetOperation.deleteMany({ where: { ownerId: f.ownerId } });
@@ -1715,4 +1719,100 @@ test('sending back before background indexing preserves the stored vector instea
   assert.ok(stored, 'a compatible vector pending indexing is still reusable intrinsic data');
   assert.equal(stored.status, 'PENDING');
   assert.equal(stored.value, vector);
+});
+
+test('progress and receipt headers omit bulk input arrays while preserving scope and command type', async () => {
+  const f = await fixture('PHOTO');
+  const other = await fixture('PHOTO');
+  const operation = {
+    id: randomUUID(),
+    ownerId: f.ownerId,
+    libraryMode: f.mode,
+    kind: 'TRASH',
+    authVersion: 0,
+    completedWeight: 60000,
+  };
+  await prisma.$executeRaw`
+    INSERT INTO "EagleAssetOperation" (id, "ownerId", "libraryMode", kind, "authVersion",
+      "completedWeight", "inputIds", "updatedAt")
+    VALUES (${operation.id}, ${f.ownerId}, 'PHOTO', 'TRASH', 0, 60000,
+      ARRAY(SELECT gen_random_uuid()::text FROM generate_series(1,60000)), now())
+  `;
+  const command = await prisma.eagleAssetOperation.create({
+    data: {
+      ...operation,
+      id: randomUUID(),
+      kind: 'METADATA_COMMAND',
+      completedWeight: 1,
+      inputIds: ['intent', 'ASSET_TAGS'],
+    },
+  });
+  const hidden = await prisma.eagleAssetOperation.create({
+    data: {
+      ...operation,
+      id: randomUUID(),
+      isPrivate: true,
+      inputIds: ['private'],
+    },
+  });
+  const inspected = prisma.$extends({
+    query: {
+      async $allOperations({ args, query }) {
+        const result = await query(args);
+        for (const row of Array.isArray(result) ? result : [result]) {
+          if (row && typeof row === 'object')
+            assert.ok(!('inputIds' in row), 'summary loaded bulk input ids');
+        }
+        return result;
+      },
+    },
+  });
+  const svc = f.createService(inspected);
+  const before = queryCount;
+  const list = await svc.list(f.ownerId, false);
+  assert.equal(queryCount - before, 2);
+  assert.equal(list.length, 2);
+  assert.equal(list.find((item) => item.id === command.id).commandType, 'ASSET_TAGS');
+  assert.equal(list.find((item) => item.id === operation.id).completed, 60000);
+  assert.equal((await svc.results(f.principal, operation.id, {})).operation.total, 60000);
+  assert.equal(
+    (await svc.results(f.principal, command.id, {})).operation.commandType,
+    'ASSET_TAGS',
+  );
+  assert.equal((await svc.list(f.ownerId, true)).length, 3);
+  assert.deepEqual(await svc.list(other.ownerId, true), []);
+  await assert.rejects(svc.results(f.principal, hidden.id, {}), /不存在/);
+  await assert.rejects(
+    svc.results({ ...other.principal, canViewPrivate: true }, operation.id, {}),
+    /不存在/,
+  );
+  const wrongMode = new EagleAssetOperationService(
+    inspected,
+    {},
+    new EagleService(prisma, undefined, 'WORKS'),
+    'WORKS',
+  );
+  assert.deepEqual(await wrongMode.list(f.ownerId, true), []);
+  await assert.rejects(wrongMode.results(f.principal, operation.id, {}), /不存在/);
+});
+
+test('cross-page send checks scope before eligibility and rejects the entire invalid selection', async () => {
+  const f = await fixture('WORKS');
+  const other = await fixture('WORKS');
+  const good = await f.add();
+  const video = await f.add({ mimeType: 'video/mp4', format: 'mp4' });
+  const processing = await f.add({ lifecycleStatus: 'PROCESSING' });
+  const hidden = await f.add({ isPrivate: true });
+  const wrong = await f.add({ libraryMode: 'PHOTO' });
+  const foreign = await other.add();
+  for (const item of [hidden, wrong, foreign])
+    await assert.rejects(f.enqueue('SEND', [good, video, item]), (err) => err.getStatus() === 404);
+  await assert.rejects(f.enqueue('SEND', [good, video]), /发送只支持图片/);
+  await assert.rejects(f.enqueue('SEND', [good, processing]), /处理完成后发送/);
+  assert.deepEqual(await f.service.list(f.ownerId, true), []);
+  assert.equal(f.copies(), 0);
+  assert.equal(
+    (await prisma.eagleAsset.findUniqueOrThrow({ where: { id: good.id } })).deletedAt,
+    null,
+  );
 });

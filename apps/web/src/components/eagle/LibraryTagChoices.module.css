@@ -1,0 +1,46 @@
+.list {
+  max-height: 300px;
+  margin-top: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.row {
+  display: grid;
+  height: 34px;
+  grid-template-columns: auto 9px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+  border-radius: var(--ui-radius-control);
+  color: #c6c9ce;
+  font-size: 12px;
+  cursor: pointer;
+}
+.row:hover,
+.row:focus-within {
+  background: #2b3036;
+}
+.row input[type='checkbox'] {
+  width: 15px;
+  min-height: 15px;
+  height: 15px;
+}
+.name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dot {
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ui-muted);
+}
+.row small,
+.empty {
+  color: var(--ui-secondary);
+  font-size: 11px;
+}
+.empty {
+  margin: 12px 0;
+  text-align: center;
+}

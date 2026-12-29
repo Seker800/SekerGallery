@@ -378,6 +378,19 @@
         </details>
       </main>
     </div>
+    <dialog
+      id="maintenance-confirmation"
+      role="alertdialog"
+      aria-labelledby="decision-title"
+      aria-describedby="decision-detail"
+    >
+      <h2 id="decision-title"></h2>
+      <p id="decision-detail"></p>
+      <footer>
+        <button type="button" id="decision-cancel" autofocus data-i18n="cancelAction">取消</button>
+        <button type="button" id="decision-accept" class="danger"></button>
+      </footer>
+    </dialog>
     <script src="/connection.js"></script>
   </body>
 </html>

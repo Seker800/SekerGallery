@@ -2,7 +2,6 @@ import type { LibraryMode } from '@sekereagle/library-core';
 import { libraryLabel } from '../../lib/library-labels';
 import { EagleConfirmationDialog } from './EagleConfirmationDialog';
 import { t } from '../../i18n';
-import styles from './EagleTrashConfirmation.module.css';
 export function EagleTrashConfirmation({
   mode,
   onClose,
@@ -33,7 +32,7 @@ export function EagleTrashConfirmation({
           <button type="button" onClick={onClose}>
             {t('取消')}
           </button>
-          <button type="button" className={styles.danger} onClick={onConfirm}>
+          <button type="button" data-intent="danger" onClick={onConfirm}>
             {t('确认永久删除')}
           </button>
         </>

@@ -20,21 +20,22 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 
 void import(chrome.runtime.getURL('src/capture-interaction.js'))
-  .then(({ createAltRightClickTracker, resolveCaptureTarget, resolveCaptureTargetAsync }) => {
-    installCaptureInteraction({
-      createAltRightClickTracker,
-      resolveCaptureTarget,
-      resolveCaptureTargetAsync,
-    });
-  })
+  .then(installCaptureInteraction)
   .catch(() => showToast('SekerGallery 插件加载失败，请重新加载扩展', true));
 
-function installCaptureInteraction({
-  createAltRightClickTracker,
+async function installCaptureInteraction({
+  createRightClickTracker,
   resolveCaptureTarget,
   resolveCaptureTargetAsync,
 }) {
-  const tracker = createAltRightClickTracker();
+  let tracker;
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message?.type === 'shortcut:changed')
+      tracker = createRightClickTracker({ modifier: message.modifier });
+  });
+  const saved = await chrome.runtime.sendMessage({ type: 'shortcut:get' });
+  if (!saved?.ok) throw new Error('无法读取快捷键');
+  tracker ??= createRightClickTracker({ modifier: saved.modifier });
   let lastHandled = null;
 
   window.addEventListener('mousedown', (event) => tracker.remember(event), { capture: true });

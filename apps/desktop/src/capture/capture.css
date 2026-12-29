@@ -110,7 +110,20 @@ body {
   border-radius: 8px;
   box-shadow: 0 5px 18px #0006;
 }
+#quality {
+  background: #303645;
+  color: inherit;
+  border: 1px solid #555e71;
+  border-radius: 5px;
+  padding: 4px;
+}
+#estimate {
+  font-variant-numeric: tabular-nums;
+  color: #bccbe8;
+  white-space: nowrap;
+}
 button,
+select,
 input {
   font: inherit;
 }

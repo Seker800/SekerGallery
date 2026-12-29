@@ -13,6 +13,8 @@ import { databaseBatches, databaseBatchSize, DATABASE_STATEMENTS } from './eagle
 import { LIBRARY_MODE } from './library-mode';
 import type { OperationWithItems } from './library-operation-types';
 
+type OperationHeader = OperationWithItems & { commandType: string | null; updatedAt: Date };
+
 const ADMISSION_BATCH_SIZE = databaseBatchSize(DATABASE_STATEMENTS.operationItems);
 
 @Injectable()
@@ -30,9 +32,12 @@ export class LibraryOperationQueryService {
     };
   }
   summary(
-    operation: OperationWithItems,
+    operation: OperationWithItems & { commandType?: string | null },
     errors?: Array<{ code: string; count: number }>,
   ): AssetOperationSummary {
+    const commandType = ['METADATA_COMMAND', 'BACKGROUND_COMMAND'].includes(operation.kind)
+      ? (operation.commandType ?? operation.inputIds?.[1])
+      : undefined;
     const items = operation.items;
     const count = (status: string) =>
       (items ?? [])
@@ -76,10 +81,7 @@ export class LibraryOperationQueryService {
           .sort((left, right) => left.code.localeCompare(right.code));
       })();
     return {
-      ...(['METADATA_COMMAND', 'BACKGROUND_COMMAND'].includes(operation.kind) &&
-      operation.inputIds?.[1]
-        ? { commandType: operation.inputIds[1] }
-        : {}),
+      ...(commandType ? { commandType } : {}),
       ...(operation.privacyChanged ? { privacyChanged: true } : {}),
       ...(operation.undoOfId ? { undoOf: operation.undoOfId } : {}),
       id: operation.id,
@@ -94,71 +96,46 @@ export class LibraryOperationQueryService {
     };
   }
 
-  async list(ownerId: string, includePrivate = false) {
-    const select = {
-      id: true,
-      ownerId: true,
-      kind: true,
-      libraryMode: true,
-      targetMode: true,
-      undoOfId: true,
-      inputIds: true,
-      privacyChanged: true,
-      queuedWeight: true,
-      runningWeight: true,
-      completedWeight: true,
-      skippedWeight: true,
-      failedWeight: true,
-      cancelledWeight: true,
-      errorCounts: true,
-    } as const;
-    const [active, recent] = await Promise.all([
-      this.prisma.eagleAssetOperation.findMany({
-        where: {
-          ...this.libraryModeWhere(ownerId, includePrivate),
-          items: { some: { status: { in: ['PENDING', 'RUNNING'] } } },
-        },
-        select,
-        orderBy: { createdAt: 'asc' },
-      }),
-      this.prisma.eagleAssetOperation.findMany({
-        where: this.libraryModeWhere(ownerId, includePrivate),
-        select,
-        orderBy: { createdAt: 'desc' },
-        take: 30,
-      }),
-    ]);
-    // Recent history must never push a still-running operation out of the visible window.
-    const operations = [...new Map([...active, ...recent].map((row) => [row.id, row])).values()];
-    return operations.map((operation) => this.summary(operation as OperationWithItems));
+  // The idempotency payload can contain every asset in the library. Only
+  // commands use its second element for presentation. Keep the full array
+  // on the write path and project a scalar for every status/receipt read.
+  private headers(ownerId: string, includePrivate: boolean) {
+    return Prisma.sql`
+      SELECT o.id, o."ownerId", o.kind, o."libraryMode", o."targetMode", o."undoOfId",
+             o."updatedAt", o."privacyChanged", o."queuedWeight", o."runningWeight",
+             o."completedWeight", o."skippedWeight", o."failedWeight", o."cancelledWeight",
+             o."errorCounts", CASE WHEN o.kind IN ('METADATA_COMMAND', 'BACKGROUND_COMMAND')
+               THEN o."inputIds"[2] END AS "commandType"
+      FROM "EagleAssetOperation" o
+      WHERE o."ownerId" = ${ownerId} AND o."libraryMode" = ${this.libraryMode}::"LibraryMode"
+        ${includePrivate ? Prisma.empty : Prisma.sql`AND NOT o."isPrivate"`}`;
   }
 
+  async list(ownerId: string, includePrivate = false) {
+    const headers = this.headers(ownerId, includePrivate);
+    // Recent history must never push a still-running operation out of the visible window.
+    const [active, recent] = await Promise.all([
+      this.prisma.$queryRaw<OperationHeader[]>(Prisma.sql`${headers}
+        AND EXISTS (
+          SELECT 1 FROM "EagleAssetOperationItem" i
+          WHERE i."operationId" = o.id AND i."ownerId" = o."ownerId"
+            AND i."libraryMode" = o."libraryMode" AND i.status IN ('PENDING', 'RUNNING')
+        )
+        ORDER BY o."createdAt" ASC`),
+      this.prisma.$queryRaw<OperationHeader[]>(
+        Prisma.sql`${headers} ORDER BY o."createdAt" DESC LIMIT 30`,
+      ),
+    ]);
+    const operations = new Map([...active, ...recent].map((row) => [row.id, row]));
+    return [...operations.values()].map((row) => this.summary(row));
+  }
   async results(
     principal: AuthPrincipal,
     id: string,
     query: { cursor?: number; revision?: string },
   ): Promise<AssetOperationResults> {
-    const operation = await this.prisma.eagleAssetOperation.findFirst({
-      where: { id, ...this.libraryModeWhere(principal.sub, principal.canViewPrivate) },
-      select: {
-        id: true,
-        ownerId: true,
-        kind: true,
-        libraryMode: true,
-        targetMode: true,
-        undoOfId: true,
-        updatedAt: true,
-        inputIds: true,
-        privacyChanged: true,
-        queuedWeight: true,
-        runningWeight: true,
-        completedWeight: true,
-        skippedWeight: true,
-        failedWeight: true,
-        cancelledWeight: true,
-        errorCounts: true,
-      },
-    });
+    const [operation] = await this.prisma.$queryRaw<OperationHeader[]>(Prisma.sql`
+      ${this.headers(principal.sub, principal.canViewPrivate)} AND o.id = ${id}`);
     if (!operation) throw new NotFoundException('操作不存在。');
     const scope = { operationId: id, ownerId: principal.sub, libraryMode: this.libraryMode };
     const operationSummary = this.summary(operation);

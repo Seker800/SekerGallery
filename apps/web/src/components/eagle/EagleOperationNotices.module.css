@@ -1,3 +1,23 @@
+.stack {
+  max-height: 30dvh;
+  position: absolute;
+  z-index: 30;
+  bottom: 16px;
+  left: 16px;
+  width: max-content;
+  max-width: min(560px, calc(100% - 32px));
+  border-radius: var(--ui-radius-panel);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow-popover);
+  overscroll-behavior: contain;
+  overflow: auto;
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.stack:empty {
+  display: none;
+}
 .notice {
   display: flex;
   flex-wrap: wrap;
@@ -33,4 +53,13 @@
 .notice button:disabled {
   opacity: 0.55;
   cursor: wait;
+}
+
+@media (max-width: 720px) {
+  .stack {
+    position: static;
+    border-radius: 0;
+    width: 100%;
+    max-width: none;
+  }
 }

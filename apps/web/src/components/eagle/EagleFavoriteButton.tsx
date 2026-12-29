@@ -1,10 +1,12 @@
+import { getEagleWorkspaceCache } from './eagle-workspace-cache';
 import { isAcceptedOperation } from '../../lib/accepted-operation';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { IconHeart, IconHeartFilled } from '@tabler/icons-react';
 import { t, tForLocale } from '../../i18n';
-import type { EagleAssetListItem } from '../../lib/eagle-api';
+import type { EagleAssetListItem, EagleManualTag } from '../../lib/eagle-api';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
+import { createEagleQueryKeys } from './eagle-query-keys';
 
 type FavoriteApi = Pick<
   ReturnType<typeof useLibraryWorkspace>['api'],
@@ -21,9 +23,18 @@ export function isFavoriteTag(tag: { name: string; systemKey?: string | null }) 
 export function isLibraryFavorite(asset: EagleAssetListItem) {
   return asset.manualTags?.some(isFavoriteTag) ?? false;
 }
-export async function setLibraryFavorite(api: FavoriteApi, assetIds: string[], enabled: boolean) {
+export async function setLibraryFavorite(
+  api: FavoriteApi,
+  assetIds: string[],
+  enabled: boolean,
+  cachedTags?: readonly EagleManualTag[],
+) {
   if (!assetIds.length) return;
-  let tag = (await api.listEagleManualTags()).find(isFavoriteTag);
+  // The system tag cannot be renamed, merged or deleted. Only reuse a positive
+  // match. Visibility and privacy settings can change independently.
+  let tag =
+    cachedTags?.find((item) => item.systemKey === 'FAVORITE') ??
+    (await api.listEagleManualTags()).find(isFavoriteTag);
   if (enabled && !tag) {
     try {
       tag = await api.createEagleManualTag({ name: FAVORITE_TAG });
@@ -51,34 +62,52 @@ export async function toggleViewerFavorite(
   return setLibraryFavorite(api, [asset.id], !favorite);
 }
 
-export function EagleFavoriteButton(props: {
+export function useLibraryFavoriteCommand() {
+  const { api, ownerId, libraryMode } = useLibraryWorkspace();
+  const client = useQueryClient();
+  return async (assetIds: string[], enabled: boolean) => {
+    const keys = createEagleQueryKeys(ownerId, libraryMode);
+    const tags = client.getQueryData<EagleManualTag[]>(keys.manualTags);
+    const result = await setLibraryFavorite(api, assetIds, enabled, tags);
+    if (isAcceptedOperation(result)) {
+      getEagleWorkspaceCache(client, ownerId, libraryMode).operations.describe(
+        result.id,
+        enabled ? 'favorite' : 'unfavorite',
+      );
+    } else {
+      await client.invalidateQueries({ queryKey: keys.root });
+    }
+    return result;
+  };
+}
+interface FavoriteButtonProps {
+  assetIds?: string[];
   assets: EagleAssetListItem[];
   disabled?: boolean;
   role?: 'menuitem';
   iconOnly?: boolean;
-}) {
+  onApplied?: () => void;
+}
+export function EagleFavoriteButton(props: FavoriteButtonProps) {
   const { ownerId, libraryMode } = useLibraryWorkspace();
   return (
     <FavoriteButton
-      key={`${ownerId}:${libraryMode}:${props.assets.map((asset) => asset.id).join(',')}`}
+      key={`${ownerId}:${libraryMode}:${(props.assetIds ?? props.assets.map((asset) => asset.id)).join(',')}`}
       {...props}
     />
   );
 }
 function FavoriteButton({
   assets,
+  assetIds = assets.map((asset) => asset.id),
   disabled,
   role,
   iconOnly,
-}: {
-  assets: EagleAssetListItem[];
-  disabled?: boolean;
-  role?: 'menuitem';
-  iconOnly?: boolean;
-}) {
-  const { api, ownerId, libraryMode } = useLibraryWorkspace();
-  const client = useQueryClient();
-  const allFavorite = assets.length > 0 && assets.every(isLibraryFavorite);
+  onApplied,
+}: FavoriteButtonProps) {
+  const changeFavorite = useLibraryFavoriteCommand();
+  const partial = assetIds.length !== assets.length;
+  const allFavorite = !partial && assets.length > 0 && assets.every(isLibraryFavorite);
   const [favorite, setFavorite] = useState(allFavorite);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -97,14 +126,10 @@ function FavoriteButton({
     setPending(true);
     setError('');
     try {
-      const result = await setLibraryFavorite(
-        api,
-        assets.map((asset) => asset.id),
-        !favorite,
-      );
+      const result = await changeFavorite(assetIds, !favorite);
+      if (alive.current) onApplied?.();
       if (isAcceptedOperation(result)) return;
       if (alive.current) setFavorite(!favorite);
-      await client.invalidateQueries({ queryKey: ['eagle', ownerId, libraryMode] });
     } catch (reason) {
       if (alive.current) setError(reason instanceof Error ? reason.message : t('操作失败'));
     } finally {
@@ -119,11 +144,13 @@ function FavoriteButton({
         role={role}
         aria-pressed={favorite}
         title={iconOnly ? undefined : t('使用收藏标签')}
-        disabled={disabled || pending || !assets.length}
+        disabled={disabled || pending || !assetIds.length}
         onClick={() => void toggle()}
       >
         {favorite ? <IconHeartFilled size={18} /> : <IconHeart size={18} />}
-        <span data-viewer-label={iconOnly}>{favorite ? t('已收藏') : t('收藏')}</span>
+        <span data-viewer-label={iconOnly}>
+          {favorite ? t('已收藏') : partial ? t('收藏全部所选') : t('收藏')}
+        </span>
       </button>
       {error && <span role="alert">{error}</span>}
     </>

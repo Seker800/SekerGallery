@@ -25,13 +25,23 @@ const titles = {
   DUPLICATE_CLEANUP: () => t('清理重复项'),
 } satisfies Record<AssetOperationKind, (mode: LibraryMode, targetMode?: LibraryMode) => string>;
 
+export const noticeTitles = {
+  favorite: () => t('收藏'),
+  unfavorite: () => t('取消收藏'),
+  rate: () => t('星级评分'),
+  addTags: () => t('添加标签'),
+  removeTags: () => t('移除人工标签'),
+  clearTags: () => t('清空所有人工标签'),
+};
+export type LibraryNoticeAction = keyof typeof noticeTitles;
+
 const commandTitles = new Map<string, () => string>([
   ['DUPLICATE_IGNORE', () => t('检查重复图片')],
   ['ASSET_TAGS', () => t('人工标签')],
   ['ASSET_TAGS_REPLACE', () => t('人工标签')],
   ['TAG_UPDATE', () => t('人工标签')],
-  ['TAG_DELETE', () => t('人工标签')],
-  ['TAG_GROUP_DELETE', () => t('人工标签')],
+  ['TAG_DELETE', () => t('删除标签')],
+  ['TAG_GROUP_DELETE', () => t('删除标签组')],
   ['PRIVACY_SETTINGS', () => t('保存私密标签')],
   ['VECTOR_REVIEW', () => t('人工标签')],
   ['VECTOR_SCAN_MISSING', () => t('图片向量')],

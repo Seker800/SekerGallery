@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream } from 'node:fs';
-import { open, mkdir, readFile, readdir, rename, stat, unlink } from 'node:fs/promises';
+import { open, lstat, mkdir, readFile, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -33,6 +33,7 @@ export class CaptureQueue {
   private closed = false;
   private requested = false;
   private index: Promise<Map<string, Job>> | undefined;
+  private readonly published = new Map<string, string>();
   private readonly changing = new Set<string>();
   private readonly notified = new Set<string>();
   private readonly writing = new Set<string>();
@@ -207,12 +208,44 @@ export class CaptureQueue {
   }
 
   async localSource(auth: LocalIdentity | null, id: unknown, includeUnassigned = false) {
-    const job = await this.readJob(id);
+    if (typeof id !== 'string') return null;
+    const index = await this.localIndex();
+    const job = index.get(id);
     if (!job || !this.canRead(job, auth, includeUnassigned)) return null;
     const filename = this.filename(job);
-    const info = await stat(filename).catch(() => null);
+    const info = await lstat(filename).catch(() => null);
     if (!info?.isFile()) return null;
-    return { filename, name: job.originalName, mimeType: job.mimeType, size: info.size };
+    return {
+      filename,
+      name: job.originalName,
+      mimeType: job.mimeType,
+      size: info.size,
+      canStillRead: (current: LocalIdentity | null) => {
+        const latest = index.get(id);
+        return !!latest && this.canRead(latest, current, includeUnassigned);
+      },
+    };
+  }
+
+  /** Only upload receipts, never renderer claims or filenames, bind a library asset to a capture. */
+  async publishedSources(identity: AuthenticatedIdentity, assetIds: readonly string[]) {
+    const index = await this.localIndex();
+    const sources = new Map<
+      string,
+      { filename: string; name: string; mimeType: CaptureMime; isCurrent: () => boolean }
+    >();
+    for (const assetId of assetIds) {
+      const id = this.published.get(assetId);
+      const job = id && index.get(id);
+      if (!job || job.assetId !== assetId || !this.canRead(job, identity)) continue;
+      sources.set(assetId, {
+        filename: this.filename(job),
+        name: job.originalName,
+        mimeType: job.mimeType,
+        isCurrent: () => this.published.get(assetId) === job.id && index.has(job.id),
+      });
+    }
+    return sources;
   }
 
   async acknowledgePublished(
@@ -252,6 +285,7 @@ export class CaptureQueue {
         if (error.code !== 'ENOENT') throw error;
       });
       index.delete(id);
+      if (job.assetId && this.published.get(job.assetId) === id) this.published.delete(job.assetId);
       this.changed();
       await unlink(this.journal(id)).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error;
@@ -272,15 +306,23 @@ export class CaptureQueue {
   }
 
   private localIndex() {
-    return (this.index ??= this.scanJobs().catch((error: unknown) => {
-      this.index = undefined;
-      throw error;
-    }));
+    return (this.index ??= this.scanJobs()
+      .then((jobs) => {
+        for (const job of jobs.values()) {
+          if (job.assetId) this.published.set(job.assetId, job.id);
+        }
+        return jobs;
+      })
+      .catch((error: unknown) => {
+        this.index = undefined;
+        throw error;
+      }));
   }
 
   private async update(job: Job, notify = true) {
     await this.write(job);
     (await this.localIndex()).set(job.id, job);
+    if (job.assetId) this.published.set(job.assetId, job.id);
     if (notify) this.changed();
   }
 

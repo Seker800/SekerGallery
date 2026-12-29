@@ -1,3 +1,4 @@
+import { useLibraryMenu } from '../library/useLibraryMenu';
 import { t } from '../../i18n';
 import { useMemo, useState, type CSSProperties, type DragEvent, type MouseEvent } from 'react';
 import { IconFolderBolt, IconPalette, IconSettings, IconTrash } from '@tabler/icons-react';
@@ -48,6 +49,7 @@ export function EagleSmartFolderTree({
   const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<FolderContextMenu | null>(null);
+  const menu = useLibraryMenu(Boolean(contextMenu), () => setContextMenu(null));
   const foldersById = useMemo(
     () => new Map(folders.map((folder) => [folder.id, folder])),
     [folders],
@@ -201,9 +203,15 @@ export function EagleSmartFolderTree({
           />
           <div
             className={styles.menu}
+            {...menu}
             role="menu"
             aria-label={t('智能文件夹操作')}
-            style={{ left: contextMenu.x, top: contextMenu.y }}
+            style={
+              {
+                '--menu-x': Math.max(8, contextMenu.x) + 'px',
+                '--menu-y': Math.max(8, contextMenu.y) + 'px',
+              } as CSSProperties
+            }
           >
             <button
               className={styles.editAction}

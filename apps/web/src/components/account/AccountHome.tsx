@@ -1,3 +1,4 @@
+import { LibraryActionConfirmation } from '../eagle/EagleConfirmationDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createEagleQueryKeys } from '../eagle/eagle-query-keys';
 import { isAcceptedOperation } from '../../lib/accepted-operation';
@@ -139,6 +140,7 @@ export function AccountHome({
   const [createdToken, setCreatedToken] = useState<CreatedToken | null>(null);
   const createdTokenInputRef = useRef<HTMLInputElement>(null);
   const [creating, setCreating] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<PersonalAccessToken | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -336,14 +338,7 @@ export function AccountHome({
     }
   }
   async function revokeToken(token: PersonalAccessToken) {
-    if (
-      !window.confirm(
-        t('确定撤销“{{value1}}”吗？撤销后无法恢复。', {
-          value1: token.name,
-        }),
-      )
-    )
-      return;
+    setRevokeTarget(null);
     setRevokingId(token.id);
     setTokenError('');
     try {
@@ -687,8 +682,8 @@ export function AccountHome({
                         <button
                           className="danger-icon-button"
                           type="button"
-                          onClick={() => void revokeToken(item)}
-                          disabled={revokingId === item.id}
+                          onClick={() => setRevokeTarget(item)}
+                          disabled={revokingId !== null}
                           aria-label={t('撤销令牌 {{value1}}', {
                             value1: item.name,
                           })}
@@ -764,6 +759,19 @@ export function AccountHome({
           </section>
         ) : null}
       </div>
+      {revokeTarget && (
+        <LibraryActionConfirmation
+          decision={{
+            title: t('撤销访问令牌'),
+            description: t('确定撤销“{{value1}}”吗？撤销后无法恢复。', {
+              value1: revokeTarget.name,
+            }),
+            confirmLabel: t('撤销访问令牌'),
+            onConfirm: () => void revokeToken(revokeTarget),
+          }}
+          onClose={() => setRevokeTarget(null)}
+        />
+      )}
     </section>
   );
 }

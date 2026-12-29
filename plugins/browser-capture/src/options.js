@@ -4,6 +4,47 @@ import {
   normalizeServerUrl,
 } from './connection-config.js';
 
+import { modifiers } from './capture-interaction.js';
+
+const modifier = document.querySelector('#modifier');
+const shortcutStatus = document.querySelector('#shortcutStatus');
+const detect = document.querySelector('#detect');
+for (const [key, label] of Object.entries(modifiers))
+  modifier.add(new window.Option(label + ' + 右键', key));
+const { captureModifier } = await chrome.storage.local.get({ captureModifier: 'altKey' });
+modifier.value = Object.hasOwn(modifiers, captureModifier) ? captureModifier : 'altKey';
+modifier.disabled = false;
+modifier.addEventListener('change', () => void saveModifier(modifier.value));
+detect.addEventListener('contextmenu', (event) => event.preventDefault());
+detect.addEventListener('mousedown', (event) => {
+  if (event.button !== 2 || modifier.disabled) return;
+  event.preventDefault();
+  const keys = Object.keys(modifiers).filter((key) => event[key]);
+  if (keys.length !== 1) {
+    shortcutStatus.textContent = '请只按住一个修饰键，再点击鼠标右键。';
+    return;
+  }
+  void saveModifier(keys[0]);
+});
+async function saveModifier(key) {
+  modifier.disabled = true;
+  try {
+    await chrome.storage.local.set({ captureModifier: key });
+    modifier.value = key;
+    shortcutStatus.textContent = '已保存 · ' + modifiers[key] + ' + 右键';
+    const tabs = await chrome.tabs.query({});
+    await Promise.allSettled(
+      tabs.map((tab) =>
+        chrome.tabs.sendMessage(tab.id, { type: 'shortcut:changed', modifier: key }),
+      ),
+    );
+  } catch {
+    shortcutStatus.textContent = '快捷键设置失败，请刷新后重试。';
+  } finally {
+    modifier.disabled = false;
+  }
+}
+
 const form = document.querySelector('form');
 const connectionMode = document.querySelector('#connectionMode');
 const localServerUrl = document.querySelector('#localServerUrl');

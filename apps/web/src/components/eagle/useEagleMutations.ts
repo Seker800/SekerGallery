@@ -69,7 +69,11 @@ export function useEagleMutations(queryKeys: EagleQueryKeys, callbacks: EagleMut
 
   const enqueueOperation = useEnqueueAssetOperation();
   const queryClient = useQueryClient();
-  const assetStore = getEagleWorkspaceCache(queryClient, ownerId, libraryMode).store;
+  const { store: assetStore, operations } = getEagleWorkspaceCache(
+    queryClient,
+    ownerId,
+    libraryMode,
+  );
   const invalidate = (...queryKeysToInvalidate: QueryKey[]) =>
     Promise.all(
       queryKeysToInvalidate.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
@@ -161,7 +165,7 @@ export function useEagleMutations(queryKeys: EagleQueryKeys, callbacks: EagleMut
       for (const [queryKey, data] of context.details) queryClient.setQueryData(queryKey, data);
     },
     onSuccess: (result) => {
-      if (isAcceptedOperation(result)) return;
+      if (isAcceptedOperation(result)) return operations.describe(result.id, 'rate');
       const { asset, versions } = result;
       rememberVersions(versions);
       if (asset) {
@@ -304,7 +308,19 @@ export function useEagleMutations(queryKeys: EagleQueryKeys, callbacks: EagleMut
   });
   const createBatchTagMutation = useMutation({
     mutationFn: (name: string) => createEagleManualTag({ name }),
-    onSuccess: () => invalidate(queryKeys.manualTags),
+    onSuccess: (created) => {
+      // Creation already returns a normalized tag. Don't serialize batch
+      // assignment behind another full read of the tag library.
+      const state = queryClient.getQueryState<EagleManualTag[]>(queryKeys.manualTags);
+      if (!state?.data || state.fetchStatus !== 'idle' || state.isInvalidated) {
+        void invalidate(queryKeys.manualTags);
+        return;
+      }
+      if (!state.data.some((tag) => tag.id === created.id))
+        queryClient.setQueryData(queryKeys.manualTags, [...state.data, created], {
+          updatedAt: state.dataUpdatedAt,
+        });
+    },
   });
   const createTagGroupMutation = useMutation({
     mutationFn: (name: string) => createEagleManualTagGroup({ name }),
@@ -393,7 +409,12 @@ export function useEagleMutations(queryKeys: EagleQueryKeys, callbacks: EagleMut
       { assetIds, addTagIds = [], removeTagIds = [], clearAll = false },
     ) => {
       callbacks.onBatchTagsApplied();
-      if (isAcceptedOperation(result)) return;
+      if (isAcceptedOperation(result)) {
+        if (clearAll) operations.describe(result.id, 'clearTags');
+        else if (!addTagIds.length) operations.describe(result.id, 'removeTags');
+        else if (!removeTagIds.length) operations.describe(result.id, 'addTags');
+        return;
+      }
       const { privacyChangedAssetCount } = result;
       if (privacyChangedAssetCount > 0) callbacks.onAssetPrivacyChanged();
       const removed = new Set(removeTagIds);

@@ -1,3 +1,7 @@
+import { LibraryActionConfirmation } from './EagleConfirmationDialog';
+import { libraryLabel } from '../../lib/library-labels';
+import { useLibraryWorkspace } from '../../lib/library-workspace';
+import { createPortal } from 'react-dom';
 import type { LibraryMode } from '@sekereagle/library-core';
 import { IconSend } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
@@ -9,6 +13,7 @@ import styles from './EagleAssetActionMenu.module.css';
 export function EagleSendAssetsMenuItem({
   assetIds,
   label,
+  unloadedCount = 0,
   targetMode,
   disabled,
   reason,
@@ -16,12 +21,15 @@ export function EagleSendAssetsMenuItem({
 }: {
   assetIds: string[];
   label: string;
+  unloadedCount?: number;
   targetMode: LibraryMode;
   disabled: boolean;
   reason?: string;
   onQueued: (result: AssetOperationSummary) => void | Promise<void>;
 }) {
-  const enqueue = useEnqueueAssetOperation();
+  const { libraryMode } = useLibraryWorkspace();
+  const [confirming, setConfirming] = useState(false);
+  const enqueue = useEnqueueAssetOperation('inline');
   const active = useRef(true),
     pendingRef = useRef(false);
   const [pending, setPending] = useState(false),
@@ -33,13 +41,16 @@ export function EagleSendAssetsMenuItem({
     };
   }, []);
   async function send() {
-    if (pendingRef.current) return;
+    if (pendingRef.current || disabled) return;
     pendingRef.current = true;
     setPending(true);
     setError(null);
     try {
       const result = await enqueue('SEND', assetIds, targetMode);
-      if (active.current) await onQueued(result);
+      if (active.current) {
+        setConfirming(false);
+        await onQueued(result);
+      }
     } catch (cause) {
       if (active.current)
         setError(cause instanceof Error ? cause.message : t('发送失败，请重试。'));
@@ -55,7 +66,11 @@ export function EagleSendAssetsMenuItem({
         role="menuitem"
         aria-label={label}
         disabled={disabled || pending}
-        onClick={() => void send()}
+        aria-haspopup="dialog"
+        onClick={() => {
+          setError(null);
+          setConfirming(true);
+        }}
       >
         <IconSend size={15} />
         {pending ? t('提交中…') : label}
@@ -65,7 +80,35 @@ export function EagleSendAssetsMenuItem({
           {reason}
         </small>
       )}
-      {error && <small role="alert">{error}</small>}
+      {confirming &&
+        createPortal(
+          <LibraryActionConfirmation
+            decision={{
+              title: label,
+              description:
+                t(
+                  '将 {{count}} 项从「{{source}}」移到「{{target}}」。移动成功后，原图库不再保留这些项目，也不会放入回收站。',
+                  {
+                    count: assetIds.length,
+                    source: libraryLabel(libraryMode),
+                    target: libraryLabel(targetMode),
+                  },
+                ) +
+                (unloadedCount
+                  ? t('其中 {{count}} 项尚未加载。发送前会检查全部项目，仅支持已处理完成的图片。', {
+                      count: unloadedCount,
+                    })
+                  : ''),
+              confirmLabel: t('确认移动'),
+              onConfirm: () => void send(),
+            }}
+            destructive={false}
+            pending={pending}
+            error={error ?? (disabled ? reason : undefined)}
+            onClose={() => setConfirming(false)}
+          />,
+          document.body,
+        )}
     </>
   );
 }

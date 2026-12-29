@@ -33,3 +33,59 @@
   outline: 2px solid var(--ui-accent);
   outline-offset: 3px;
 }
+.dialog {
+  max-height: calc(100dvh - 32px);
+  overflow-wrap: anywhere;
+  box-shadow: var(--ui-shadow-popover);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.dialog h2 {
+  margin-bottom: 12px;
+  font-size: var(--ui-font-title);
+  line-height: 1.4;
+}
+.dialog > div {
+  color: var(--ui-secondary);
+}
+.dialog label {
+  display: grid;
+  gap: 6px;
+}
+.dialog :is(input:not([type='checkbox'], [type='radio']), select) {
+  min-width: 0;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-input);
+  color: var(--ui-text);
+}
+.dialog footer {
+  flex-wrap: wrap;
+}
+.dialog button:not(:disabled):hover {
+  background: var(--ui-selected);
+}
+.dialog button[data-intent='danger'] {
+  color: #ffb6b9;
+  background: rgb(212 78 86 / 14%);
+  border-color: rgb(212 78 86 / 46%);
+}
+.dialog button[data-intent='danger']:hover:not(:disabled) {
+  background: rgb(212 78 86 / 26%);
+}
+.dialog button[data-intent='primary'] {
+  background: var(--ui-accent);
+  color: var(--ui-on-accent);
+}
+.dialog button[data-intent='primary']:hover:not(:disabled) {
+  background: var(--ui-accent-hover);
+}
+.dialog button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.dialog [role='alert'] {
+  color: var(--ui-danger);
+}

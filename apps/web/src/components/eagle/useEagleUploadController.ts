@@ -3,7 +3,11 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { hashKey, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { getEagleWorkspaceCache } from './eagle-workspace-cache';
 import { UploadDedupeChecker, type UploadDedupeResult } from '../../lib/upload-dedupe';
-import type { EagleUploadItem, LibraryUploadQueue } from '../../lib/library-upload-queue';
+import {
+  UPLOAD_FILE_CONCURRENCY,
+  type EagleUploadItem,
+  type LibraryUploadQueue,
+} from '../../lib/library-upload-queue';
 export type { EagleUploadItem } from '../../lib/library-upload-queue';
 
 export interface EagleUploadSummary {
@@ -69,13 +73,18 @@ export function useEagleUploadController(assetsQueryKey: QueryKey) {
     importFiles: (files: File[]) => {
       // Hash ahead of the transfer workers, so an upload slot never sits idle
       // while the browser computes a whole-file digest for the file it just took.
-      for (const file of files) void prepared(file);
+      let ahead = 0;
+      const prepareNext = () => {
+        if (ahead < files.length) void prepared(files[ahead++]);
+      };
+      for (let i = 0; i < UPLOAD_FILE_CONCURRENCY; i++) prepareNext();
       return queue.add(
         files,
         assetsQueryKey,
         async (file, progress, signal) => {
           progress({ percent: 0, phase: 'checking' });
           signal.throwIfAborted();
+          prepareNext();
           const { sha256, exists, privateMatch } = await prepared(file);
           signal.throwIfAborted();
           if (exists) return { duplicate: true, privateMatch };

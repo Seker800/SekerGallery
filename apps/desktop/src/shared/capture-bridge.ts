@@ -1,10 +1,10 @@
 import type { Region } from './capture-pixels';
 
 export type CaptureMode = 'screenshot' | 'recording';
+export type CaptureFrame = Pick<Region, 'width' | 'height'> &
+  ({ format: 'png'; bytes: Uint8Array<ArrayBuffer> } | { format: 'bgra'; bytes: Uint8Array });
 export interface CapturePreview {
-  bitmap: Uint8Array;
-  width: number;
-  height: number;
+  frame: CaptureFrame;
   mode: CaptureMode;
   isEnglish: boolean;
   systemAudio: boolean;

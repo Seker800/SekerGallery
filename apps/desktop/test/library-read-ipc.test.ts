@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { registerLibraryReadIpc } from '../src/main/library-read-ipc';
-import type { MediaSnapshotAuthorization } from '../src/main/media-snapshot-authorization';
+import { MediaSnapshotAuthorization } from '../src/main/media-snapshot-authorization';
 
-function setup(available = true) {
+function setup(available = true, snapshot?: MediaSnapshotAuthorization) {
   const invoke = new Map<string, (...args: unknown[]) => Promise<unknown>>();
   const send = new Map<string, (...args: unknown[]) => unknown>();
   const trusted = {};
@@ -27,10 +27,60 @@ function setup(available = true) {
     assertTrustedIpcSender: (event) => {
       if (event !== trusted) throw new Error('untrusted');
     },
-    snapshot: () => (available ? ({ read, reset } as unknown as MediaSnapshotAuthorization) : null),
+    snapshot: () =>
+      available
+        ? (snapshot ??
+          ({ read, invalidateProjections: reset } as unknown as MediaSnapshotAuthorization))
+        : null,
   });
   return { invoke, send, trusted, read, reset };
 }
+it('keeps fresh local captures across an unchanged poll after a filter-count POST', async () => {
+  const identity = { ownerId: 'owner', deploymentId: 'a'.repeat(64) };
+  const item = {
+    id: '00000000-0000-4000-8000-000000000001',
+    libraryMode: 'TEMPORARY',
+    isPrivate: false,
+    deletedAt: null,
+    mimeType: 'image/png',
+    mediaRevision: 1,
+    byteSize: 42,
+    renditions: [],
+  };
+  let revision = '1';
+  const snapshot = new MediaSnapshotAuthorization({
+    authenticatedOwner: async () => identity,
+    fetch: async (path) =>
+      Response.json(
+        path === '/api/library/changes'
+          ? {
+              epoch: 'epoch',
+              scopes: Object.fromEntries(
+                ['MATERIAL', 'PHOTO', 'TEMPORARY'].map((mode) => [
+                  mode,
+                  { ASSETS: revision, LABELS: '1', PEOPLE: '1' },
+                ]),
+              ),
+            }
+          : { items: [item] },
+      ),
+  });
+  const { invoke, trusted } = setup(true, snapshot);
+  const read = (path: string) => invoke.get('desktop:read-library')!(trusted, path, 'request');
+  const poll = () => read('/api/library/changes');
+  const current = () => snapshot.captureOriginal(identity, item.id);
+  await poll();
+  await read('/api/temporary/assets');
+  expect(current()).toBeDefined();
+  await invoke.get('desktop:reset-media-snapshot')!(trusted);
+  expect(current()).toBeUndefined();
+  await read('/api/temporary/assets');
+  await poll();
+  expect(current()).toBeDefined();
+  revision = '2';
+  await poll();
+  expect(current()).toBeUndefined();
+});
 it('guards every read and reset before accepting renderer arguments', async () => {
   const { invoke, read, reset, trusted } = setup();
   const call = invoke.get('desktop:read-library')!;

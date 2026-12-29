@@ -76,7 +76,10 @@ import {
 } from './job-wakeup';
 
 const SETTINGS_CACHE_MS = 1_000;
-const settingsCache = new Map<string, { at: number; settings: BackgroundSchedule | null }>();
+const settingsCache = new Map<
+  string,
+  { at: number; settings: Promise<BackgroundSchedule | null> }
+>();
 const inFlightJobs = new Map<string, EagleAssetProcessingJob>();
 const STOP_GRACE_MS = 20_000;
 
@@ -109,6 +112,7 @@ let smartFolderRunner: SmartFolderBuildRunner | undefined;
 let buildingSmartFolder = false;
 let buildingPhotoMap = false;
 let lastPhotoMapStep = 0;
+let continuePhotoMap = false;
 let stopping = false;
 let activeTagBuildCount = 0;
 let objectDeletionRunner: ObjectDeletionRunner | undefined;
@@ -262,6 +266,7 @@ const selectors = {
 };
 const claimSequence: Record<MediaResource, number> = { LOCAL: 0, EMBEDDING: 0, REMOTE_MEDIA: 0 };
 const DEDICATED_DEFERRAL_CACHE_MS = 10_000;
+let discoveringDedicated: Promise<Set<EagleMediaJobKind>> | undefined;
 let dedicatedDeferral: { at: number; kinds: Set<EagleMediaJobKind> } | null = null;
 /**
  * The dedicated NAS media node owns its advertised kinds while its heartbeat is
@@ -272,6 +277,11 @@ async function dedicatedKindsToDefer(): Promise<Set<EagleMediaJobKind>> {
   if (dedicatedMediaNode) return new Set();
   if (dedicatedDeferral && Date.now() - dedicatedDeferral.at < DEDICATED_DEFERRAL_CACHE_MS)
     return dedicatedDeferral.kinds;
+  return (discoveringDedicated ??= discoverDedicatedKinds().finally(() => {
+    discoveringDedicated = undefined;
+  }));
+}
+async function discoverDedicatedKinds() {
   const rows = await prisma.eagleProcessingWorkerHeartbeat.findMany({
     where: { heartbeatAt: { gt: new Date(Date.now() - DEDICATED_MEDIA_FRESH_MS) } },
     select: { workerId: true, heartbeatAt: true, capabilities: true },
@@ -321,19 +331,23 @@ async function canClaimBackgroundForOwner(
   if (!runBackgroundProcessing) return false;
   if (kind === 'GENERATE_EMBEDDING' && embeddingReadiness !== 'READY') return false;
   const key = `${ownerId}:${libraryMode}`;
-  const cached = settingsCache.get(key);
-  let settings: BackgroundSchedule | null;
-  if (cached && Date.now() - cached.at < SETTINGS_CACHE_MS) {
-    settings = cached.settings;
-  } else {
-    settings = await prisma.eagleProcessingSetting.findUnique({
-      where: { ownerId_libraryMode: { ownerId, libraryMode } },
-    });
+  let entry = settingsCache.get(key);
+  if (!entry || Date.now() - entry.at >= SETTINGS_CACHE_MS) {
+    const settings = prisma.eagleProcessingSetting
+      .findUnique({
+        where: { ownerId_libraryMode: { ownerId, libraryMode } },
+      })
+      .catch((error: unknown) => {
+        if (settingsCache.get(key)?.settings === settings) settingsCache.delete(key);
+        throw error;
+      });
     if (settingsCache.size >= 16 && !settingsCache.has(key))
       settingsCache.delete(settingsCache.keys().next().value!);
-    settingsCache.set(key, { at: Date.now(), settings });
+    entry = { at: Date.now(), settings };
+    settingsCache.set(key, entry);
   }
-  return mediaBackgroundAllowed(settings, kind);
+  const settings = await entry.settings;
+  return settingsCache.get(key) === entry && mediaBackgroundAllowed(settings, kind);
 }
 
 const createTopSuggestion = (
@@ -422,16 +436,6 @@ function resourceBudget(resource: MediaResource) {
 }
 async function drainAndScheduleWork(): Promise<void> {
   if (stopping) return;
-  await propagateFailedDependencies(prisma);
-  if (!stopping) objectDeletionRunner?.wake();
-  if (!stopping && runTagBuilds && activeTagBuildCount === 0) {
-    const build = await claimNextScheduledTagBuild(prisma);
-    if (build) {
-      activeTagBuildCount++;
-      void processClaimedTagBuild(build).catch(reportLoopError);
-    }
-  }
-  if (stopping) return;
   const embedding = resourcePool
     .fill('EMBEDDING', () => claimJob('EMBEDDING'), processClaimedJob, resourceBudget('EMBEDDING'))
     .catch(reportLoopError);
@@ -443,8 +447,11 @@ async function drainAndScheduleWork(): Promise<void> {
       resourceBudget('REMOTE_MEDIA'),
     )
     .catch(reportLoopError);
-  // fill owns slot reservation and replays notifications that arrive during an empty claim.
-  if (buildingPhotoMap) return;
+  // The claim predicate itself requires completed parents. Failure reporting
+  // and tag discovery need not delay independent media claims.
+  const maintenance = refreshQueueMaintenance().catch(reportLoopError);
+  if (buildingPhotoMap) return maintenance;
+
   if (
     runBackgroundProcessing &&
     activeTagBuildCount === 0 &&
@@ -455,12 +462,14 @@ async function drainAndScheduleWork(): Promise<void> {
       lastPhotoMapStep,
       resourcePool.active('LOCAL'),
       workerConcurrency,
+      continuePhotoMap,
     )
   ) {
     buildingPhotoMap = true;
     lastPhotoMapStep = Date.now();
     try {
-      await runPhotoMapBuildStep(prisma);
+      continuePhotoMap = false;
+      continuePhotoMap = (await runPhotoMapBuildStep(prisma)) === 'MORE';
     } catch (error) {
       reportLoopError(error);
     } finally {
@@ -471,11 +480,32 @@ async function drainAndScheduleWork(): Promise<void> {
   const local = resourcePool
     .fill('LOCAL', () => claimJob('LOCAL'), processClaimedJob, resourceBudget('LOCAL'))
     .catch(reportLoopError);
+  // Always offer new local media a slot before continuing a partial map.
+  // Every step re-enters the scheduler and claims a fresh fenced lease.
+  if (continuePhotoMap && !buildingSmartFolder && !activeTagBuildCount) {
+    void local.then(() => {
+      if (continuePhotoMap && !stopping && resourcePool.active('LOCAL') === 0)
+        wakeScheduler?.wakeNow();
+    });
+  }
   wakeScheduler?.scheduleAfterClaims(
     [embedding, remote, local],
     () => !stopping && resourcePool.activeCount === 0,
     nextQueueWakeAt,
   );
+  await maintenance;
+}
+
+async function refreshQueueMaintenance() {
+  await propagateFailedDependencies(prisma);
+  if (!stopping) objectDeletionRunner?.wake();
+  if (!stopping && runTagBuilds && activeTagBuildCount === 0) {
+    const build = await claimNextScheduledTagBuild(prisma);
+    if (build) {
+      activeTagBuildCount++;
+      void processClaimedTagBuild(build).catch(reportLoopError);
+    }
+  }
 }
 
 async function nextQueueWakeAt(now = new Date()): Promise<Date | null> {
@@ -488,7 +518,7 @@ async function nextQueueWakeAt(now = new Date()): Promise<Date | null> {
       : Promise.resolve([]),
     prisma.eagleProcessingSetting.findMany(),
   ]);
-  return nextPendingWakeAt(
+  const next = nextPendingWakeAt(
     {
       mediaCandidates,
       tagBuilds,
@@ -499,6 +529,9 @@ async function nextQueueWakeAt(now = new Date()): Promise<Date | null> {
     },
     now,
   );
+  // A future eligibility change has no INSERT notification at the deadline.
+  if (next) for (const selector of Object.values(selectors)) selector.expireEmptyAt(next);
+  return next;
 }
 
 async function processClaimedTagBuild(build: EagleTagSemanticBuild): Promise<void> {
@@ -669,6 +702,7 @@ async function main(): Promise<void> {
   wakeListener = new PostgresWakeListener(
     databaseUrl,
     (payload) => {
+      if (!payload || payload === 'EagleProcessingSetting') settingsCache.clear();
       invalidateMediaCandidates(selectors, payload);
       wakeScheduler?.wakeNow();
     },

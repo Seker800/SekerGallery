@@ -11,7 +11,7 @@ import { useLibraryWorkspace } from '../../lib/library-workspace';
 import { getAssetOperationRefresher } from './asset-operation-refresh';
 import { createOperationPollSchedule } from './asset-operation-polling';
 
-export function useEnqueueAssetOperation() {
+export function useEnqueueAssetOperation(rejectionFeedback: 'notice' | 'inline' = 'notice') {
   const { ownerId, libraryMode } = useLibraryWorkspace();
   const client = useQueryClient();
   const api = useMemo(() => createAssetOperationsApi(libraryMode), [libraryMode]);
@@ -22,7 +22,7 @@ export function useEnqueueAssetOperation() {
     pendingIds.current.set(key, operationId);
     const cache = getEagleWorkspaceCache(client, ownerId, libraryMode);
     const changes = cache.operations;
-    cache.beginOperation(operationId, kind, assetIds);
+    cache.beginOperation(operationId, kind, assetIds, undefined, targetMode);
     try {
       const operation = await api.enqueue({
         operationId,
@@ -31,10 +31,7 @@ export function useEnqueueAssetOperation() {
         ...(targetMode ? { targetMode } : {}),
       });
       pendingIds.current.delete(key);
-      changes.observe(operation);
-      void client.invalidateQueries({
-        queryKey: createEagleQueryKeys(ownerId, libraryMode).operations,
-      });
+      cache.observeAccepted(operation);
       return operation;
     } catch (error) {
       if (
@@ -43,17 +40,26 @@ export function useEnqueueAssetOperation() {
         error.status < 500 &&
         error.status !== 408
       ) {
-        changes.reject(operationId, error.message);
-        await client.invalidateQueries({
-          queryKey: createEagleQueryKeys(ownerId, libraryMode).libraryCounts,
-        });
-        changes.confirmCounts();
+        changes.reject(operationId, error.message, rejectionFeedback);
+        // A rejected transfer never changed membership or optimistic counts.
+        // The confirmation dialog already owns the actionable error.
+        if (kind !== 'SEND') {
+          await client.invalidateQueries({
+            queryKey: createEagleQueryKeys(ownerId, libraryMode).libraryCounts,
+          });
+          changes.confirmCounts();
+        }
       } else changes.uncertain(operationId, error instanceof Error ? error.message : String(error));
       throw error;
     }
   };
 }
-export function useAssetOperationList(includePrivate: boolean, enabled = true, observe = false) {
+export function useAssetOperationList(
+  includePrivate: boolean,
+  enabled = true,
+  observe = false,
+  scope: LibraryMode | 'ALL' = 'ALL',
+) {
   const client = useQueryClient();
   const visibleWindow = usePageVisible();
   const { ownerId, libraryMode } = useLibraryWorkspace();
@@ -68,12 +74,23 @@ export function useAssetOperationList(includePrivate: boolean, enabled = true, o
       return {
         queryKey: createEagleQueryKeys(ownerId, mode).operationList(visible),
         queryFn: ({ signal }: { signal: AbortSignal }) => apis[index].list(visible, signal),
-        enabled: enabled && visibleWindow,
+        enabled: enabled && visibleWindow && (scope === 'ALL' || scope === mode),
+        // The workspace already owns progress observation. Opening a second
+        // view should not repeat a fresh four-library read.
+        refetchOnMount: observe
+          ? true
+          : (query: { state: { isInvalidated: boolean; dataUpdatedAt: number } }) =>
+              query.state.isInvalidated || Date.now() - query.state.dataUpdatedAt >= 15_000,
         refetchOnWindowFocus: false,
         staleTime: 1000,
         retry: false,
         refetchInterval: (query: {
-          state: { data?: AssetOperationSummary[]; error: unknown; errorUpdateCount: number };
+          state: {
+            data?: AssetOperationSummary[];
+            dataUpdatedAt: number;
+            error: unknown;
+            errorUpdateCount: number;
+          };
         }) =>
           !observe ||
           !visibleWindow ||
@@ -84,6 +101,8 @@ export function useAssetOperationList(includePrivate: boolean, enabled = true, o
                 query.state.data,
                 getEagleWorkspaceCache(client, ownerId, mode).operations.hasPending(),
                 query.state.error ? query.state.errorUpdateCount : 0,
+                // Renders during a read must not push the next poll back.
+                query.state.dataUpdatedAt || Date.now(),
               ),
         refetchIntervalInBackground: false,
       };
@@ -105,8 +124,10 @@ export function useAssetOperationProgress(includePrivate: boolean, enabled: bool
       if (snapshot?.rows === rows && snapshot?.updatedAt === updatedAt) return;
       previous.current.set(mode, { rows, updatedAt });
       const changes = getEagleWorkspaceCache(client, ownerId, mode).operations;
+      const currentIds = new Set(rows?.map((row) => row.id));
+      const prior = new Map(snapshot?.rows?.map((row) => [row.id, row]));
       for (const tracked of changes.entries) {
-        if (tracked.pending && !rows?.some((row) => row.id === tracked.id))
+        if (tracked.pending && !currentIds.has(tracked.id))
           void getAssetOperationRefresher(client, ownerId).reconcile(mode, {
             id: tracked.id,
             kind: tracked.kind,
@@ -122,13 +143,13 @@ export function useAssetOperationProgress(includePrivate: boolean, enabled: bool
           });
       }
       for (const row of rows ?? []) {
-        if (row.undoOf && changes.entries.some((entry) => entry.id === row.undoOf)) {
+        if (row.undoOf && changes.get(row.undoOf)) {
           changes.setUndo(row.undoOf, row.id);
-          if (!changes.entries.some((entry) => entry.id === row.id))
+          if (!changes.get(row.id))
             getEagleWorkspaceCache(client, ownerId, mode).beginOperation(row.id, 'RESTORE', []);
         }
-        const tracked = changes.entries.find((entry) => entry.id === row.id);
-        const old = snapshot?.rows?.find((candidate) => candidate.id === row.id);
+        const tracked = changes.get(row.id);
+        const old = prior.get(row.id);
         if (tracked) changes.observe(row);
         if (
           !row.running &&

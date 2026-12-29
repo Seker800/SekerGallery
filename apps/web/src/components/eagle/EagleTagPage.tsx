@@ -27,10 +27,14 @@ import {
   compareEagleTagIndexes,
   compareEagleTagSections,
   createEagleTagIndex,
-  eagleTagMatchesQuery,
+  createLibraryTagMatcher,
 } from './eagle-tag-index';
 import styles from './EagleTagPage.module.css';
-import { EagleConfirmationDialog } from './EagleConfirmationDialog';
+import {
+  LibraryActionConfirmation,
+  type LibraryDecision,
+  EagleConfirmationDialog,
+} from './EagleConfirmationDialog';
 type TagScope = 'ALL' | 'UNCATEGORIZED' | 'STARRED' | `GROUP:${string}`;
 type SortMode = 'NAME_ASC' | 'COUNT_DESC' | 'COUNT_ASC';
 type LayoutMode = 'GRID' | 'LIST';
@@ -74,7 +78,7 @@ interface EagleTagPageProps {
       color?: string | null;
     },
   ) => Promise<unknown>;
-  onDeleteManualTagGroup: (group: EagleManualTagGroup) => void;
+  onDeleteManualTagGroup: (group: EagleManualTagGroup) => Promise<unknown> | void;
   onSelectTag: (tagId: string) => void;
   onMergeManualTags?: (sources: EagleManualTag[], target: EagleManualTag) => Promise<void>;
 }
@@ -110,15 +114,12 @@ export function EagleTagPage({
   const [pendingAction, setPendingAction] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [decision, setDecision] = useState<LibraryDecision | null>(null);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeTargetId, setMergeTargetId] = useState('');
   const [mergePending, setMergePending] = useState(false);
   const [mergeError, setMergeError] = useState<string | null>(null);
   const anchorIdRef = useRef<string | null>(null);
-  useEffect(() => {
-    const validIds = new Set(allTags.map((tag) => tag.id));
-    setSelectedIds((current) => current.filter((id) => validIds.has(id)));
-  }, [allTags]);
   useEffect(() => {
     if (!highlightId) return;
     const timer = window.setTimeout(() => setHighlightId(null), 2_400);
@@ -128,10 +129,8 @@ export function EagleTagPage({
     () => new Map(allTags.map((tag) => [tag.id, createEagleTagIndex(tag)])),
     [allTags],
   );
-  const visibleTags = useMemo(() => {
+  const sortedTags = useMemo(() => {
     const filtered = allTags.filter((tag) => {
-      const index = tagIndexes.get(tag.id);
-      if (!index || !eagleTagMatchesQuery(index, query)) return false;
       const manualTag = tag;
       if (scope === 'UNCATEGORIZED') return manualTag.groupId === null;
       if (scope === 'STARRED') return manualTag.isStarred;
@@ -147,7 +146,12 @@ export function EagleTagPage({
         return left.assetCount - right.assetCount || compareEagleTagIndexes(leftIndex, rightIndex);
       return compareEagleTagIndexes(leftIndex, rightIndex);
     });
-  }, [allTags, query, scope, sort, tagIndexes]);
+  }, [allTags, scope, sort, tagIndexes]);
+  const visibleTags = useMemo(() => {
+    if (!query.trim()) return sortedTags;
+    const match = createLibraryTagMatcher(query);
+    return sortedTags.filter((tag) => match(tagIndexes.get(tag.id)!) !== null);
+  }, [query, sortedTags, tagIndexes]);
   const pageCount = Math.max(1, Math.ceil(visibleTags.length / TAG_PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
   const pageTags = useMemo(
@@ -168,7 +172,20 @@ export function EagleTagPage({
     });
     return [...grouped.entries()].sort(([left], [right]) => compareEagleTagSections(left, right));
   }, [pageTags, sort, tagIndexes]);
-  const selectedManualTags = manualTags.filter((tag) => selectedIds.includes(tag.id));
+  useEffect(() => {
+    // Keep selection across pages, never across invisible search results.
+    if (!selectedIds.length && !anchorIdRef.current) return;
+    const validIds = new Set(visibleTags.map((tag) => tag.id));
+    if (anchorIdRef.current && !validIds.has(anchorIdRef.current)) anchorIdRef.current = null;
+    setSelectedIds((current) =>
+      current.every((id) => validIds.has(id)) ? current : current.filter((id) => validIds.has(id)),
+    );
+  }, [visibleTags]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedManualTags = useMemo(
+    () => manualTags.filter((tag) => selectedSet.has(tag.id)),
+    [manualTags, selectedSet],
+  );
   const activeGroup = scope.startsWith('GROUP:')
     ? (manualTagGroups.find((group) => group.id === scope.slice(6)) ?? null)
     : null;
@@ -302,27 +319,39 @@ export function EagleTagPage({
         : t('{{value1}} 个标签', {
             value1: selectedManualTags.length,
           });
-    if (
-      window.confirm(
-        t('删除{{value1}}？素材本身不会被删除。', {
-          value1: label,
-        }),
-      )
-    )
-      onDeleteManualTags(selectedManualTags);
+    setDecision({
+      title: t('删除标签'),
+      description: t('删除{{value1}}？素材本身不会被删除。', { value1: label }),
+      confirmLabel: t('删除'),
+      onConfirm: () => {
+        setDecision(null);
+        onDeleteManualTags(selectedManualTags);
+      },
+    });
+  };
+  const removeGroup = async (group: EagleManualTagGroup) => {
+    setDecision(null);
+    setPendingAction(true);
+    setActionError(null);
+    try {
+      await onDeleteManualTagGroup(group);
+      changeScope('UNCATEGORIZED');
+    } catch (cause) {
+      actionFailure(cause);
+    } finally {
+      setPendingAction(false);
+    }
   };
   const deleteGroup = () => {
     if (!activeGroup) return;
-    if (
-      window.confirm(
-        t('删除标签组“{{value1}}”？组内标签会移到未分类。', {
-          value1: activeGroup.name,
-        }),
-      )
-    ) {
-      onDeleteManualTagGroup(activeGroup);
-      changeScope('UNCATEGORIZED');
-    }
+    setDecision({
+      title: t('删除标签组'),
+      description: t('删除标签组“{{value1}}”？组内标签会移到未分类。', {
+        value1: activeGroup.name,
+      }),
+      confirmLabel: t('删除'),
+      onConfirm: () => void removeGroup(activeGroup),
+    });
   };
   const closeMerge = () => {
     if (mergePending) return;
@@ -658,7 +687,7 @@ export function EagleTagPage({
                   className={styles.danger}
                   onClick={deleteTags}
                   disabled={selectedManualTags.some(isSystemTag)}
-                  title={t('系统标签不能删除')}
+                  title={selectedManualTags.some(isSystemTag) ? t('系统标签不能删除') : undefined}
                 >
                   <IconTrash size={14} />
                   {' ' + t('删除') + ' '}
@@ -735,7 +764,7 @@ export function EagleTagPage({
                 <ul>
                   {tags.map((tag) => {
                     const manualTag = tag;
-                    const selected = selectedIds.includes(tag.id);
+                    const selected = selectedSet.has(tag.id);
                     return (
                       <li key={tag.id}>
                         <button
@@ -801,6 +830,9 @@ export function EagleTagPage({
         </div>
       </div>
 
+      {decision && (
+        <LibraryActionConfirmation decision={decision} onClose={() => setDecision(null)} />
+      )}
       {mergeOpen && (
         <EagleConfirmationDialog
           title={t('合并标签')}
@@ -845,7 +877,7 @@ export function EagleTagPage({
               </button>
               <button
                 type="button"
-                className={styles.danger}
+                data-intent="danger"
                 disabled={mergeBlocked || mergePending}
                 onClick={() => void submitMerge()}
               >

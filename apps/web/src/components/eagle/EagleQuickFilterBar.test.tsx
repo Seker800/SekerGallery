@@ -344,3 +344,29 @@ it('does not offer capture-date rules in material mode', () => {
   fireEvent.click(screen.getByRole('button', { name: '添加筛选器' }));
   expect(screen.queryByText('拍摄日期')).not.toBeInTheDocument();
 });
+
+it('scrolls beyond 100 tags, keeps the clicked row in place and resets on a new search', () => {
+  const tags = Array.from({ length: 240 }, (_, i) => ({
+    ...manualTags[0],
+    id: String(i),
+    name: '分类' + i,
+    pinyin: 'fenlei' + i,
+  }));
+  function Filters() {
+    const [state, setState] = useState(createEmptyEagleQuickFilterState());
+    return <EagleQuickFilterBar value={state} manualTags={tags} onChange={setState} />;
+  }
+  render(<Filters />);
+  fireEvent.click(screen.getByRole('button', { name: '标签筛选' }));
+  const list = screen.getByLabelText('所有标签列表');
+  expect(within(list).getAllByRole('checkbox').length).toBeLessThan(30);
+  fireEvent.scroll(list, { target: { scrollTop: 231 * 34 } });
+  const last = screen.getByRole('checkbox', { name: /分类239/ });
+  fireEvent.click(last);
+  expect(last).toBeChecked();
+  expect(last).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索标签' }), {
+    target: { value: '分类0' },
+  });
+  expect(screen.getByRole('checkbox', { name: /分类0/ })).toBeVisible();
+});

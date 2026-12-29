@@ -398,3 +398,32 @@ it('shows settled partial results and offers only the unfinished names for retry
   fireEvent.click(within(status).getByRole('button', { name: '重试未完成项' }));
   expect(retry).toHaveBeenCalledOnce();
 });
+
+it('confirms a tag deletion with its name and protects the selection on cancel', () => {
+  const props = renderManualPage();
+  const item = screen.getByRole('button', { name: /人工标签 Reference/ });
+  fireEvent.click(item);
+  const trigger = screen.getByRole('button', { name: '删除' });
+  expect(trigger).not.toHaveAttribute('title');
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('alertdialog', { name: '删除标签' });
+  expect(dialog).toHaveTextContent('Reference');
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  expect(props.onDeleteManualTags).not.toHaveBeenCalled();
+  expect(item).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(trigger);
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '删除' }));
+  expect(props.onDeleteManualTags).toHaveBeenCalledWith([manualTags[0]]);
+});
+
+it('removes hidden tags from the actionable selection on search', () => {
+  const props = renderManualPage();
+  fireEvent.click(screen.getByRole('button', { name: /人工标签 Reference/ }));
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'UI' } });
+  fireEvent.click(screen.getByRole('button', { name: /人工标签 UI 界面/ }), { ctrlKey: true });
+  fireEvent.click(screen.getByRole('button', { name: '删除' }));
+  const dialog = screen.getByRole('alertdialog');
+  expect(dialog).toHaveTextContent('UI 界面');
+  fireEvent.click(within(dialog).getByRole('button', { name: '删除' }));
+  expect(props.onDeleteManualTags).toHaveBeenCalledWith([manualTags[1]]);
+});

@@ -59,13 +59,15 @@
   font-size: 10px;
 }
 .menu {
-  left: var(--menu-x);
+  left: min(var(--menu-x), calc(100vw - 228px));
   top: var(--menu-y);
+  translate: 0 min(0px, calc(100dvh - var(--menu-y) - 100% - 8px));
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
 }
 @media (max-width: 720px) {
   .menu {
+    translate: none;
     inset: auto 8px max(8px, env(safe-area-inset-bottom));
     width: auto;
     max-height: 70dvh;

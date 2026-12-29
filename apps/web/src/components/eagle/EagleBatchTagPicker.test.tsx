@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { EagleManualTag } from '../../lib/eagle-api';
@@ -170,16 +171,16 @@ describe('EagleBatchTagPicker', () => {
       />,
     );
 
-    const dialog = screen.getByRole('dialog', { name: '删除人工标签' });
+    const dialog = screen.getByRole('dialog', { name: '移除人工标签' });
     expect(within(dialog).getByText('灵感 · 2/2')).toBeInTheDocument();
     expect(within(dialog).getByText('夜间氛围 · 1/2')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /创建标签/ })).not.toBeInTheDocument();
 
-    fireEvent.change(within(dialog).getByRole('searchbox', { name: '搜索可删除标签' }), {
+    fireEvent.change(within(dialog).getByRole('searchbox', { name: '搜索可移除标签' }), {
       target: { value: 'lg' },
     });
     fireEvent.click(within(dialog).getByRole('checkbox', { name: '灵感' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: '从 2 项素材删除 1 个标签' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '从 2 项素材移除 1 个标签' }));
 
     expect(onApply).toHaveBeenCalledWith(['inspiration']);
   });
@@ -237,7 +238,8 @@ describe('EagleBatchTagPicker', () => {
     fireEvent.change(within(dialog).getByRole('searchbox', { name: '搜索可添加标签' }), {
       target: { value: '新标签' },
     });
-    fireEvent.submit(dialog);
+    expect(within(dialog).getByRole('searchbox')).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
 
     await waitFor(() => expect(onCreate).toHaveBeenCalledWith('新标签'));
     expect(onApply).not.toHaveBeenCalled();
@@ -291,4 +293,113 @@ describe('EagleBatchTagPicker', () => {
     fireEvent.keyDown(search, { key: 'Enter', metaKey: true });
     expect(onApply).toHaveBeenCalledWith(['inspiration']);
   });
+});
+
+it('keeps options in place when checking one and accepts an exact search on Enter', async () => {
+  const apply = vi.fn();
+  render(
+    <EagleBatchTagPicker
+      assetCount={2}
+      tags={[tag('a', 'A'), tag('b', 'B')]}
+      onApply={apply}
+      onClose={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole('checkbox', { name: 'B' }));
+  expect(screen.getAllByRole('checkbox')[0]).toHaveAccessibleName('A');
+  const input = screen.getByRole('searchbox');
+  input.focus();
+  await userEvent.type(input, 'A{Enter}');
+  expect(apply).not.toHaveBeenCalled();
+  expect(screen.getByRole('checkbox', { name: 'A' })).toBeChecked();
+  expect(input).toHaveValue('');
+  await userEvent.keyboard('{Enter}');
+  expect(apply).toHaveBeenCalledWith(['b', 'a']);
+});
+
+it('creates and attaches one missing tag directly without duplicate writes or an implicit retry', async () => {
+  let resolve!: (value: EagleManualTag) => void;
+  const create = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementationOnce(
+      () =>
+        new Promise<EagleManualTag>((done) => {
+          resolve = done;
+        }),
+    );
+  const apply = vi.fn();
+  render(
+    <EagleBatchTagPicker
+      assetCount={128}
+      countedAssetCount={40}
+      tags={[]}
+      onCreate={create}
+      onApply={apply}
+      onClose={vi.fn()}
+    />,
+  );
+  const input = screen.getByRole('searchbox');
+  fireEvent.change(input, { target: { value: '山谷' } });
+  expect(screen.getByText(/只统计已加载的 40 项/)).toHaveTextContent('全部 128 项');
+  fireEvent.click(screen.getByRole('button', { name: '创建并添加' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '创建并添加' })).toBeEnabled());
+  expect(apply).not.toHaveBeenCalled();
+  expect(input).toHaveValue('山谷');
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  resolve(tag('new', '山谷'));
+  await waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith(['new']));
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('checkbox', { name: '山谷' })).toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: '添加 1 个标签到 128 项素材' }));
+  expect(apply).toHaveBeenCalledTimes(2);
+  expect(create).toHaveBeenCalledTimes(2);
+});
+
+it('never starts assignment after closing a dialog during creation', async () => {
+  let resolve!: (value: EagleManualTag) => void;
+  const request = new Promise<EagleManualTag>((done) => {
+    resolve = done;
+  });
+  const apply = vi.fn();
+  const picker = render(
+    <EagleBatchTagPicker
+      assetCount={2}
+      tags={[]}
+      onCreate={() => request}
+      onApply={apply}
+      onClose={vi.fn()}
+    />,
+  );
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '山谷' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建并添加' }));
+  picker.unmount();
+  resolve(tag('new', '山谷'));
+  await request;
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it('keeps the latest Enter choice in view after clearing a search in a large library', async () => {
+  const tags = Array.from({ length: 250 }, (_, i) => tag(String(i), 'A' + i));
+  const create = vi.fn().mockResolvedValue(tag('new', 'Zebra'));
+  render(
+    <EagleBatchTagPicker
+      assetCount={1}
+      tags={tags}
+      onApply={vi.fn()}
+      onCreate={create}
+      onClose={vi.fn()}
+    />,
+  );
+  const input = screen.getByRole('searchbox');
+  await userEvent.type(input, 'Zebra{Enter}');
+  expect(await screen.findByRole('checkbox', { name: 'Zebra' })).toBeChecked();
+  await userEvent.type(input, 'A249{Enter}');
+  expect(screen.getByRole('checkbox', { name: 'A249' })).toBeChecked();
+  const first = screen.getAllByRole('checkbox')[0];
+  expect(first).toHaveAccessibleName('A249');
+  fireEvent.click(first);
+  expect(screen.getAllByRole('checkbox')[0]).toBe(first);
+  expect(create).toHaveBeenCalledTimes(1);
 });

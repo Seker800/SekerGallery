@@ -83,7 +83,7 @@ it('separates computing, queued, stopped failures and completed without hiding a
   };
   const schedule = { mode: 'ALWAYS', nightStart: '23:00', nightEnd: '06:00' };
   expect(taskStatusLabel(group, schedule)).toBe('已完成');
-  expect(taskStatusLabel({ ...group, queued: 2 }, schedule)).toBe('排队ing');
+  expect(taskStatusLabel({ ...group, queued: 2 }, schedule)).toBe('等待执行');
   expect(taskStatusLabel({ ...group, failed: 3 }, schedule)).toBe('已停止（3项失败）');
   expect(
     taskStatusLabel(
@@ -91,13 +91,13 @@ it('separates computing, queued, stopped failures and completed without hiding a
       schedule,
     ),
   ).toBe('已停止（1项失败）');
-  expect(taskStatusLabel({ ...group, queued: 2 }, { ...schedule, mode: 'MANUAL' })).toBe('已停止');
+  expect(taskStatusLabel({ ...group, queued: 2 }, { ...schedule, mode: 'MANUAL' })).toBe('已暂停');
   expect(
     taskStatusLabel(
       { ...group, running: 1, failed: 1, policy: { paused: true, priority: 0 } },
       schedule,
     ),
-  ).toBe('计算ing');
+  ).toBe('处理中');
 });
 
 it('uses the server decision instead of reinterpreting its status from browser flags', async () => {

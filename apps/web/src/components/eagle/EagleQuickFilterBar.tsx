@@ -3,7 +3,7 @@ import { EagleFilterPopover } from './EagleFilterPopover';
 import { getEagleFilterFields } from '@sekereagle/eagle-filter-core';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
 import { t } from '../../i18n';
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import {
   IconHeart,
   IconAspectRatio,
@@ -30,7 +30,7 @@ import {
   type Icon,
 } from '@tabler/icons-react';
 import type { EagleManualTag } from '../../lib/eagle-api';
-import { searchAndSortEagleTags } from './eagle-tag-index';
+import { LibraryTagChoices } from './LibraryTagChoices';
 import {
   DEFAULT_EAGLE_QUICK_FILTER_FIELDS,
   EAGLE_QUICK_FILTER_FIELDS,
@@ -179,7 +179,11 @@ function ScopedQuickFilterBar({
       role="toolbar"
       aria-label={t('快捷筛选')}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') setOpenField(null);
+        if (event.key === 'Escape' && openField && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          closePopover();
+        }
       }}
     >
       <div className={styles.fields}>
@@ -487,13 +491,6 @@ function TagControl({
   onChange: (selectedIds: string[], match: 'ANY' | 'ALL') => void;
 }) {
   const [search, setSearch] = useState('');
-  const visibleTags = useMemo(
-    () =>
-      searchAndSortEagleTags(tags, search, selectedIds)
-        .slice(0, 100)
-        .map(({ tag }) => tag),
-    [search, selectedIds, tags],
-  );
   const searchLabel = t('搜索标签');
   return (
     <div className={styles.tagControl}>
@@ -529,23 +526,12 @@ function TagControl({
           onChange={(event) => setSearch(event.target.value)}
         />
       </label>
-      <div className={styles.tagList}>
-        {visibleTags.map((tag) => (
-          <label key={tag.id}>
-            <input
-              type="checkbox"
-              checked={selectedIds.includes(tag.id)}
-              onChange={() => onChange(toggleValue(selectedIds, tag.id), match)}
-            />
-            {'color' in tag && tag.color ? (
-              <span className={styles.tagColor} style={{ background: tag.color }} />
-            ) : null}
-            <span>{tag.name}</span>
-            <small>{tag.assetCount}</small>
-          </label>
-        ))}
-        {!visibleTags.length ? <p>{t('没有匹配的标签')}</p> : null}
-      </div>
+      <LibraryTagChoices
+        tags={tags}
+        selectedIds={selectedIds}
+        search={search}
+        onToggle={(id) => onChange(toggleValue(selectedIds, id), match)}
+      />
     </div>
   );
 }

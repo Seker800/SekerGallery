@@ -1,12 +1,3 @@
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: grid;
-  place-items: center;
-  background: rgb(3 4 5 / 60%);
-  backdrop-filter: blur(5px);
-}
 .dialog {
   width: min(440px, calc(100vw - 32px));
   height: min(590px, calc(100dvh - 40px));
@@ -42,7 +33,7 @@
   font-size: 14px;
 }
 .dialog header span {
-  color: #737983;
+  color: var(--ui-secondary);
   font-size: 10px;
 }
 .dialog header button {
@@ -61,7 +52,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #737983;
+  color: var(--ui-secondary);
   background: var(--ui-input);
 }
 .searchBox:focus-within {
@@ -171,7 +162,7 @@
 }
 .tagOption small {
   margin-left: auto;
-  color: #676d75;
+  color: var(--ui-secondary);
   font-size: 10px;
 }
 .empty {
@@ -189,6 +180,7 @@
   font-size: 11px;
 }
 .dialog footer {
+  grid-row: -2;
   padding: 0 12px 0 16px;
   border-top: 1px solid var(--ui-line);
   display: flex;
@@ -197,7 +189,7 @@
 }
 .dialog footer span {
   margin-right: auto;
-  color: #737983;
+  color: var(--ui-secondary);
   font-size: 10px;
 }
 .dialog footer button {
@@ -238,7 +230,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #737983;
+  color: var(--ui-secondary);
   font-size: 10px;
 }
 .groupFilter select {
@@ -252,7 +244,12 @@
 }
 .createTag small {
   margin-left: auto;
-  color: #737983;
+  color: var(--ui-secondary);
   font-size: 10px;
   font-weight: 400;
+}
+.coverage {
+  color: var(--ui-secondary);
+  margin: 0 4px 6px;
+  font-size: 12px;
 }

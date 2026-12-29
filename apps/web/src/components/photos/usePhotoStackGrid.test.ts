@@ -34,6 +34,13 @@ it('deduplicates overlapping pages and replaces hidden stack covers without anot
   });
   expect(hook.result.current.loadedAssets.map((item) => item.id)).toEqual(['a', 'b', 'c']);
   expect(hook.result.current.photoStacks).toHaveLength(1);
+  const before = hook.result.current;
+  act(() => cache.beginOperation('tag', 'METADATA_COMMAND', ['b']));
+  act(() => cache.operations.uncertain('tag', 'waiting'));
+  act(() => cache.operations.dismiss('tag'));
+  expect(hook.result.current.operationRevision).toBeGreaterThan(before.operationRevision);
+  expect(hook.result.current.loadedAssets).toBe(before.loadedAssets);
+  expect(hook.result.current.photoStacks).toBe(before.photoStacks);
   act(() => cache.beginOperation('first', 'TRASH', ['a']));
   expect(hook.result.current.photoStacksByCover.has('a')).toBe(false);
   expect(hook.result.current.photoStacksByAsset.get('c')?.cover.id).toBe('b');

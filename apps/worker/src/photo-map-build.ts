@@ -11,13 +11,16 @@ export function canAdvancePhotoMap(
   lastStepAt: number,
   activeNas: number,
   nasCapacity: number,
+  continuing = false,
 ) {
-  return activeNas < nasCapacity && now - lastStepAt >= 15000;
+  return activeNas < nasCapacity && ((continuing && activeNas === 0) || now - lastStepAt >= 15000);
 }
 
-/** Called between media jobs at most every 15 seconds; remote media processing never blocks map progress.
+/** Throttle discovery, not the levels of a snapshot already being built on an idle worker.
  * One owner, one fenced step. Upload/metadata writes merely coalesce the dirty marker. */
-export async function runPhotoMapBuildStep(client: PrismaClient) {
+export async function runPhotoMapBuildStep(
+  client: PrismaClient,
+): Promise<'IDLE' | 'MORE' | 'FINISHED'> {
   const token = randomUUID();
   const [claim] = await client.$queryRaw<EaglePhotoMapState[]>(Prisma.sql`
     UPDATE "EaglePhotoMapState" SET "leaseToken"=${token},"lockedUntil"=now()+interval '2 minutes'
@@ -29,7 +32,7 @@ export async function runPhotoMapBuildStep(client: PrismaClient) {
       ORDER BY s."availableAt",s."ownerId" FOR UPDATE SKIP LOCKED LIMIT 1)
     RETURNING *
   `);
-  if (!claim) return false;
+  if (!claim) return 'IDLE';
   try {
     if (!claim.buildingSnapshotId) {
       await client.$transaction(
@@ -104,9 +107,9 @@ export async function runPhotoMapBuildStep(client: PrismaClient) {
         // without aborting the whole freeze; visibility and lease checks still fence publication.
         { isolationLevel: 'ReadCommitted', timeout: 60000 },
       );
-      return true;
+      return 'MORE';
     }
-    await client.$transaction(
+    return await client.$transaction(
       async (tx) => {
         const held = await tx.eaglePhotoMapState.updateMany({
           where: {
@@ -130,7 +133,7 @@ export async function runPhotoMapBuildStep(client: PrismaClient) {
             data: { buildingSnapshotId: null, nextLevel: 0, leaseToken: null, lockedUntil: null },
           });
           await tx.eaglePhotoMapSnapshot.delete({ where: { id: snapshot.id } });
-          return;
+          return 'IDLE' as const;
         }
         const end = Math.min(MAX_LEVEL + 1, state.nextLevel + LEVELS_PER_STEP);
         for (let level = state.nextLevel; level < end; level++) {
@@ -197,10 +200,10 @@ export async function runPhotoMapBuildStep(client: PrismaClient) {
             },
           });
         }
+        return complete ? ('FINISHED' as const) : ('MORE' as const);
       },
       { timeout: 60000 },
     );
-    return true;
   } catch (error) {
     await client.eaglePhotoMapState.updateMany({
       where: { ownerId: claim.ownerId, libraryMode: 'PHOTO', leaseToken: token },

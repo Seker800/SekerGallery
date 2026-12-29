@@ -77,6 +77,84 @@ describe('parsePreparedDragToken', () => {
 });
 
 describe('OriginalDragExporter', () => {
+  it('stages local captures in selection order and only fetches missing or incomplete originals', async () => {
+    const rootPath = await createRoot();
+    const filename = path.join(rootPath, 'capture.png');
+    await writeFile(filename, 'local');
+    const fetchOriginal = vi.fn(async () => originalResponse(Buffer.from('remote'), 'same.png'));
+    const exporter = new OriginalDragExporter({
+      rootPath,
+      fetchOriginal,
+      minimumRequestIntervalMs: 0,
+    });
+    const local = { filename, name: 'same.png', byteSize: 5, isCurrent: vi.fn(() => true) };
+    const originals = new Map([
+      [firstAssetId, local],
+      [secondAssetId, { ...local, byteSize: 4 }],
+      [thirdAssetId, { ...local, filename: path.join(rootPath, 'removed.png') }],
+    ]);
+    const batch = await exporter.prepare(
+      namespaceId,
+      [firstAssetId, secondAssetId, thirdAssetId, fourthAssetId],
+      undefined,
+      undefined,
+      'TEMPORARY',
+      originals,
+    );
+    expect(batch.files.map((file) => path.basename(file))).toEqual([
+      'same.png',
+      'same (2).png',
+      'same (3).png',
+      'same (4).png',
+    ]);
+    expect(await Promise.all(batch.files.map((file) => readFile(file, 'utf8')))).toEqual([
+      'local',
+      'remote',
+      'remote',
+      'remote',
+    ]);
+    expect(fetchOriginal).toHaveBeenCalledTimes(3);
+    expect(fetchOriginal).not.toHaveBeenCalledWith(
+      firstAssetId,
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(batch.allLocal).toBe(false);
+    expect(batch.isCurrent()).toBe(true);
+    local.isCurrent.mockReturnValue(false);
+    expect(batch.isCurrent()).toBe(false);
+    await exporter.remove(batch);
+    expect(await readFile(filename, 'utf8')).toBe('local');
+  });
+
+  it('skips downloads and protects the capture when a drag recipient edits the export on macOS', async () => {
+    const rootPath = await createRoot();
+    const filename = path.join(rootPath, 'recording.mp4');
+    await writeFile(filename, 'movie');
+    const fetchOriginal = vi.fn(async () => originalResponse(Buffer.from('remote'), 'remote.mp4'));
+    const exporter = new OriginalDragExporter({ rootPath, fetchOriginal });
+    const originals = new Map([
+      [firstAssetId, { filename, name: 'movie.mp4', byteSize: 5, isCurrent: () => true }],
+    ]);
+    const batch = await exporter.prepare(
+      namespaceId,
+      [firstAssetId],
+      undefined,
+      undefined,
+      'TEMPORARY',
+      originals,
+    );
+    expect(fetchOriginal).not.toHaveBeenCalled();
+    expect(batch.allLocal).toBe(true);
+    expect(await readFile(batch.files[0], 'utf8')).toBe('movie');
+    if (process.platform === 'darwin') {
+      await writeFile(batch.files[0], 'changed');
+      expect(await readFile(filename, 'utf8')).toBe('movie');
+    }
+    await exporter.prepare(namespaceId, [firstAssetId], undefined, undefined, 'PHOTO', originals);
+    expect(fetchOriginal).toHaveBeenCalledOnce();
+  });
+
   it('downloads with bounded concurrency and reports completed-file progress', async () => {
     const rootPath = await createRoot();
     const pending = new Map<string, (response: Response) => void>();

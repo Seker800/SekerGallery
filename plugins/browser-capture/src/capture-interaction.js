@@ -6,14 +6,26 @@ import {
 
 const RIGHT_BUTTON = 2;
 
-export function createAltRightClickTracker({ maxDelayMs = 1_000, maxMovement = 8 } = {}) {
+export const modifiers = Object.freeze({
+  altKey: 'Alt / Option ⌥',
+  metaKey: 'Command ⌘ / Windows',
+  ctrlKey: 'Ctrl',
+  shiftKey: 'Shift',
+});
+
+export function createRightClickTracker({
+  modifier = 'altKey',
+  maxDelayMs = 1_000,
+  maxMovement = 8,
+} = {}) {
+  const key = Object.hasOwn(modifiers, modifier) ? modifier : 'altKey';
   let rightDown = null;
 
   return {
     remember(event, now = Date.now()) {
       if (!event?.isTrusted || event.button !== RIGHT_BUTTON) return;
       rightDown = {
-        altKey: event.altKey === true,
+        held: event[key] === true,
         x: Number(event.clientX),
         y: Number(event.clientY),
         at: now,
@@ -21,9 +33,9 @@ export function createAltRightClickTracker({ maxDelayMs = 1_000, maxMovement = 8
     },
     matches(event, now = Date.now()) {
       if (!event?.isTrusted) return false;
-      if (event.type !== 'contextmenu' && event.button !== RIGHT_BUTTON) return false;
-      if (event.altKey === true) return true;
-      if (!rightDown?.altKey || now - rightDown.at > maxDelayMs) return false;
+      if (event.button !== RIGHT_BUTTON) return false;
+      if (event[key] === true) return true;
+      if (!rightDown?.held || now - rightDown.at > maxDelayMs) return false;
       return distance(rightDown, event) <= maxMovement;
     },
     clear() {

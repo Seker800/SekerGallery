@@ -45,3 +45,10 @@ export function tagListMembershipSensitive(filters: unknown): boolean {
   if (Array.isArray(record.manualTagIds) && record.manualTagIds.length) return true;
   return hasRuleField(record.rules, TAG_FIELDS);
 }
+
+/** Only these commands report all affected assets and do not change library size. */
+export function assetMetadataChange(commandType?: string) {
+  if (commandType === 'ASSET_TAGS' || commandType === 'ASSET_TAGS_REPLACE') return 'tags';
+  if (commandType === 'ASSET_UPDATE') return 'fields';
+  return undefined;
+}

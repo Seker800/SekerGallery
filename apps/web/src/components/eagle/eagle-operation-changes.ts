@@ -1,6 +1,8 @@
+import type { LibraryNoticeAction } from './asset-operation-kind';
 import { assetOperationProtocol } from '@sekereagle/library-core';
 import type { DuplicateCleanupInput } from '../../lib/eagle-duplicates-api';
 import type {
+  LibraryMode,
   AssetOperationKind,
   AssetOperationReceipt,
   AssetOperationSummary,
@@ -20,6 +22,8 @@ function sameOperationSummary(
   return (
     previous.id === next.id &&
     previous.state === next.state &&
+    previous.targetMode === next.targetMode &&
+    previous.commandType === next.commandType &&
     previous.total === next.total &&
     previous.completed === next.completed &&
     previous.failed === next.failed &&
@@ -37,6 +41,8 @@ export interface EagleOperationChange {
   kind: AssetOperationKind;
   assetIds: string[];
   requestAssetIds: string[];
+  targetMode?: LibraryMode;
+  noticeAction?: LibraryNoticeAction;
   expectedTotal: number;
   failedIds: string[];
   pending: boolean;
@@ -70,6 +76,11 @@ export class EagleOperationChanges {
     for (const listener of this.beforeListeners) listener();
   }
   private revision = 0;
+  // Status, retry messages and notice dismissal do not affect grid membership.
+  private visibilityVersion = 0;
+  get visibilityRevision() {
+    return this.visibilityVersion;
+  }
   epoch = 0;
   private readonly hiddenActive = new Map<string, number>();
   private readonly hiddenTrash = new Map<string, number>();
@@ -94,7 +105,8 @@ export class EagleOperationChanges {
         : membership === 'HIDE_ACTIVE'
           ? this.hiddenActive
           : null;
-    if (!index) return;
+    if (!index || !entry.assetIds.length) return;
+    this.visibilityVersion = this.revision + 1;
     for (const id of entry.assetIds) {
       const count = (index.get(id) ?? 0) + delta;
       if (count > 0) index.set(id, count);
@@ -108,18 +120,32 @@ export class EagleOperationChanges {
       this.listeners.delete(listener);
     };
   };
+  get(id: string) {
+    return this.operations.get(id);
+  }
   get entries() {
     return [...this.operations.values()];
   }
-  hasPending = () => this.entries.some((entry) => entry.pending);
-  begin(id: string, kind: AssetOperationKind, assetIds: string[], expectedTotal = assetIds.length) {
+  hasPending = () => {
+    for (const entry of this.operations.values()) if (entry.pending) return true;
+    return false;
+  };
+  begin(
+    id: string,
+    kind: AssetOperationKind,
+    assetIds: string[],
+    expectedTotal = assetIds.length,
+    targetMode?: LibraryMode,
+  ) {
     if (this.operations.has(id)) return;
     this.beforeChange();
+    const requestAssetIds = [...new Set(assetIds)];
     this.operations.set(id, {
       id,
       kind,
-      assetIds: [...new Set(assetIds)],
-      requestAssetIds: [...new Set(assetIds)],
+      assetIds: requestAssetIds,
+      requestAssetIds,
+      targetMode,
       expectedTotal,
       failedIds: [],
       pending: true,
@@ -159,13 +185,14 @@ export class EagleOperationChanges {
       this.emit();
     }
   }
-  reject(id: string, message: string) {
+  reject(id: string, message: string, feedback: 'notice' | 'inline' = 'notice') {
     this.beforeChange();
     const current = this.operations.get(id);
     if (current) {
       if (current.pending) this.index(current, -1);
       current.pending = false;
       current.failedIds = current.assetIds;
+      if (feedback === 'inline') current.dismissed = true;
       current.message = message;
       this.emit();
     }
@@ -207,8 +234,10 @@ export class EagleOperationChanges {
         if (previous.observedRevision > readRevision) return false;
       } else if (fact.rowVersion < previous.version) return false;
     }
+    const state = fact.state === 'UNAVAILABLE' ? 'REMOVED' : fact.state;
+    if (previous?.state !== state) this.visibilityVersion = this.revision + 1;
     this.facts.set(fact.id, {
-      state: fact.state === 'UNAVAILABLE' ? 'REMOVED' : fact.state,
+      state,
       version: fact.rowVersion,
       observedRevision: this.revision + 1,
     });
@@ -260,6 +289,14 @@ export class EagleOperationChanges {
       this.emit();
     }
   }
+  // The durable command may cover several distinct user actions. Retain just
+  // the action identifier, without tag names or private asset metadata.
+  describe(id: string, action: LibraryNoticeAction) {
+    const row = this.operations.get(id);
+    if (!row || row.noticeAction === action) return;
+    row.noticeAction = action;
+    this.emit();
+  }
   setUndo(id: string, undoId: string) {
     const entry = this.operations.get(id);
     if (entry && entry.undoId !== undoId) {
@@ -276,6 +313,7 @@ export class EagleOperationChanges {
   }
   clear() {
     this.epoch++;
+    this.visibilityVersion = this.revision + 1;
     this.operations.clear();
     this.facts.clear();
     this.hiddenActive.clear();

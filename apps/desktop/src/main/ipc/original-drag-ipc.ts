@@ -7,11 +7,13 @@ import {
   type NativeImage,
 } from 'electron';
 import type { AuthenticatedOwner } from '../authenticated-owner';
+import type { CaptureDragAccess } from '../capture-workspace-ipc';
 import type { DesktopContext } from '../desktop-context';
 import { buildNamespaceId } from '../../shared/media-identity';
 import {
   ORIGINAL_DRAG_EXPORT_TTL_MS,
   type OriginalDragExporter,
+  type PreparedOriginalDrag,
   parseAssetDragInput,
   parsePreparedDragToken,
   parseLibraryDragRequest,
@@ -22,17 +24,17 @@ export function registerOriginalDragIpc(
   ctx: DesktopContext,
   owner: AuthenticatedOwner,
   exporter: OriginalDragExporter,
+  captures?: CaptureDragAccess,
 ): () => void {
   const preparedDrags = new Map<
     string,
     {
-      prepared: Awaited<ReturnType<OriginalDragExporter['prepare']>>;
+      prepared: PreparedOriginalDrag;
       serverUrl: string;
       icon: NativeImage;
       cleanupTimer: NodeJS.Timeout;
     }
   >();
-  let dragInFlight = false;
   let dragPreparationController: AbortController | null = null;
   const removePreparedDrag = (token: string) => {
     const entry = preparedDrags.get(token);
@@ -43,7 +45,7 @@ export function registerOriginalDragIpc(
   };
   const startNativeDrag = (
     event: IpcMainEvent | IpcMainInvokeEvent,
-    prepared: Awaited<ReturnType<OriginalDragExporter['prepare']>>,
+    prepared: PreparedOriginalDrag,
     icon: NativeImage,
   ) => {
     const webContents = event.sender;
@@ -60,17 +62,22 @@ export function registerOriginalDragIpc(
     libraryMode: OriginalLibraryMode,
   ) => {
     ctx.assertTrustedIpcSender(event);
-    if (dragInFlight) throw new Error('已有原文件正在准备，请稍候。');
-    dragInFlight = true;
+    if (dragPreparationController && !dragPreparationController.signal.aborted)
+      throw new Error('已有原文件正在准备，请稍候。');
     const preparationController = new AbortController();
     dragPreparationController = preparationController;
     const dragServerUrl = ctx.serverUrl;
-    let prepared: Awaited<ReturnType<OriginalDragExporter['prepare']>> | null = null;
+    let prepared: PreparedOriginalDrag | null = null;
     let preparedToken: string | null = null;
     try {
       const assetIds = parseAssetDragInput(input);
-      const identity = await owner.get();
+      const local = libraryMode === 'TEMPORARY' ? captures : undefined;
+      const localIdentity = await local?.identity();
+      const originals =
+        local && localIdentity ? await local.originals(localIdentity, assetIds) : undefined;
+      const identity = originals?.size ? localIdentity : await owner.get();
       if (!identity) throw new Error('需要重新登录。');
+      preparationController.signal.throwIfAborted();
       const namespaceId = buildNamespaceId(identity.ownerId, identity.deploymentId);
       prepared = await exporter.prepare(
         namespaceId,
@@ -82,9 +89,15 @@ export function registerOriginalDragIpc(
           }
         },
         libraryMode,
+        originals,
       );
-      const icon = await app.getFileIcon(prepared.files[0], { size: 'normal' });
-      const currentIdentity = await owner.get();
+      preparationController.signal.throwIfAborted();
+      const localOnly = prepared.allLocal && local;
+      const icon = localOnly
+        ? localOnly.icon
+        : await app.getFileIcon(prepared.files[0], { size: 'normal' });
+      const currentIdentity = localOnly ? await localOnly.identity() : await owner.get();
+      preparationController.signal.throwIfAborted();
       if (
         dragServerUrl !== ctx.serverUrl ||
         !currentIdentity ||
@@ -93,6 +106,7 @@ export function registerOriginalDragIpc(
       ) {
         throw new Error('账号或服务器已切换，请重新拖动素材。');
       }
+      if (!prepared.isCurrent()) throw new Error('本机原件或图库记录已变化，请重新拖动。');
       ctx.assertTrustedIpcSender(event);
       while (preparedDrags.size >= 8) removePreparedDrag(preparedDrags.keys().next().value!);
       const token = randomUUID();
@@ -107,7 +121,6 @@ export function registerOriginalDragIpc(
       throw error;
     } finally {
       if (dragPreparationController === preparationController) dragPreparationController = null;
-      dragInFlight = false;
     }
   };
   ipcMain.handle('desktop:prepare-asset-drag', (event, input: unknown) =>
@@ -142,7 +155,7 @@ export function registerOriginalDragIpc(
       ctx.assertTrustedIpcSender(event);
       const token = parsePreparedDragToken(input);
       const entry = preparedDrags.get(token);
-      if (!entry || entry.serverUrl !== ctx.serverUrl) {
+      if (!entry || entry.serverUrl !== ctx.serverUrl || !entry.prepared.isCurrent()) {
         if (entry) removePreparedDrag(token);
         return;
       }

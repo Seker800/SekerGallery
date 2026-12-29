@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { waitForRecorderStop } from './record-selection';
+import { recordSelection, waitForRecorderStop } from './record-selection';
 import type { CaptureBridge } from '../shared/capture-bridge';
 
 it('accepts stop during startup and waits for the final chunk before finalizing', async () => {
@@ -81,4 +81,28 @@ it('stops accepting new media at the disk backlog and drains the already encoded
   resumeDisk();
   await expect(done).resolves.toBe(true);
   expect(write).toHaveBeenCalledTimes(3);
+});
+
+it.each([true, false])('requests stereo only for enabled system audio (%s)', async (enabled) => {
+  const getDisplayMedia = vi.fn().mockRejectedValue(new Error('cancelled'));
+  vi.stubGlobal('navigator', { mediaDevices: { getDisplayMedia } });
+  vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+  vi.stubGlobal('document', { createElement: () => ({}) });
+  const bridge = {
+    startRecording: vi.fn(),
+    abortRecording: async () => {},
+  } as unknown as CaptureBridge;
+  try {
+    const region = { x: 0, y: 0, width: 640, height: 480 };
+    await expect(
+      recordSelection(bridge, region, 640, 480, 1024, enabled, false, 'high'),
+    ).rejects.toThrow('cancelled');
+    expect(getDisplayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audio: enabled ? { channelCount: { ideal: 2 }, echoCancellation: false } : false,
+      }),
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

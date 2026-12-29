@@ -1,9 +1,22 @@
 import { isLibraryMode, type LibraryMode } from '@sekereagle/library-core';
-import { createWriteStream } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { constants, createWriteStream } from 'node:fs';
+import {
+  chmod,
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rename,
+  rm,
+  stat,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const NAMESPACE_ID = /^[0-9a-f]{64}$/u;
@@ -28,6 +41,29 @@ type FetchOriginal = (
 export interface PreparedOriginalDrag {
   directory: string;
   files: [string, ...string[]];
+  allLocal: boolean;
+  isCurrent: () => boolean;
+}
+
+export interface LocalDragOriginal {
+  filename: string;
+  name: string;
+  byteSize: number;
+  isCurrent: () => boolean;
+}
+
+/** The recipient can move the named file. Keep the queue's own pathname private and intact. */
+export async function stageCaptureFile(filename: string, destination: string) {
+  if (process.platform === 'darwin') {
+    // Electron's libuv falls back to a full copy for COPYFILE_FICLONE on Darwin.
+    // cp -c uses clonefile on APFS and copyfile only on unsupported volumes.
+    await promisify(execFile)('/bin/cp', ['-c', '-n', filename, destination]);
+    return;
+  }
+  await link(filename, destination).catch(async (error: NodeJS.ErrnoException) => {
+    if (!['EPERM', 'ENOSYS', 'ENOTSUP', 'EXDEV'].includes(error.code ?? '')) throw error;
+    await copyFile(filename, destination, constants.COPYFILE_EXCL);
+  });
 }
 
 interface OriginalDragExporterOptions {
@@ -123,6 +159,7 @@ export class OriginalDragExporter {
     signal?: AbortSignal,
     onProgress?: (progress: OriginalDragProgress) => void,
     libraryMode: OriginalLibraryMode = 'MATERIAL',
+    originals?: ReadonlyMap<string, LocalDragOriginal>,
   ): Promise<PreparedOriginalDrag> {
     parseOriginalLibraryMode(libraryMode);
     if (!NAMESPACE_ID.test(namespaceId)) throw new Error('原文件临时目录命名空间无效。');
@@ -137,35 +174,34 @@ export class OriginalDragExporter {
     const abortFromCaller = () => controller.abort(signal?.reason);
     if (signal?.aborted) abortFromCaller();
     else signal?.addEventListener('abort', abortFromCaller, { once: true });
-    const downloads = new Array<{ partialPath: string; requestedName: string }>(assetIds.length);
+    const entries = new Array<{ partialPath: string; requestedName: string }>(assetIds.length);
+    const staged: LocalDragOriginal[] = [];
     let nextIndex = 0;
     let completed = 0;
     let firstError: unknown;
     try {
-      const downloadNext = async () => {
+      const prepareNext = async () => {
         while (!controller.signal.aborted) {
           const index = nextIndex;
           nextIndex += 1;
           if (index >= assetIds.length) return;
           try {
             const assetId = assetIds[index]!;
-            const response = await this.fetchOriginalWithPacing(
-              assetId,
-              controller.signal,
-              libraryMode,
-            );
-            if (!response.ok || !response.body) {
-              throw new Error(`原文件下载失败（${response.status}）。`);
-            }
-            const requestedName = readResponseFileName(response.headers) ?? `${assetId}.bin`;
             const partialPath = path.join(directory, `.asset-${index}.partial`);
-            await pipeline(
-              Readable.fromWeb(response.body as globalThis.ReadableStream<Uint8Array>),
-              createWriteStream(partialPath, { flags: 'wx', mode: 0o600 }),
-              { signal: controller.signal },
-            );
-            await verifyContentLength(response.headers, partialPath);
-            downloads[index] = { partialPath, requestedName };
+            const local = libraryMode === 'TEMPORARY' ? originals?.get(assetId) : undefined;
+            if (local && (await tryStageOriginal(local, partialPath))) {
+              staged.push(local);
+              entries[index] = { partialPath, requestedName: local.name };
+            } else {
+              const requestedName = await this.download(
+                assetId,
+                partialPath,
+                controller.signal,
+                libraryMode,
+              );
+              entries[index] = { partialPath, requestedName };
+            }
+            controller.signal.throwIfAborted();
             completed += 1;
             onProgress?.({ completed, total: assetIds.length });
           } catch (error) {
@@ -177,23 +213,30 @@ export class OriginalDragExporter {
       };
       const workers = Array.from(
         { length: Math.min(this.downloadConcurrency, assetIds.length) },
-        downloadNext,
+        prepareNext,
       );
       const workerResults = await Promise.allSettled(workers);
       const rejectedWorker = workerResults.find(
         (result): result is PromiseRejectedResult => result.status === 'rejected',
       );
       if (rejectedWorker) throw firstError ?? rejectedWorker.reason;
+      controller.signal.throwIfAborted();
 
       const files: string[] = [];
       const usedNames = new Set<string>();
-      for (const download of downloads) {
-        const fileName = uniqueFileName(sanitizeFileName(download.requestedName), usedNames);
+      for (const entry of entries) {
+        controller.signal.throwIfAborted();
+        const fileName = uniqueFileName(sanitizeFileName(entry.requestedName), usedNames);
         const filePath = path.join(directory, fileName);
-        await rename(download.partialPath, filePath);
+        await rename(entry.partialPath, filePath);
         files.push(filePath);
       }
-      return { directory, files: files as [string, ...string[]] };
+      return {
+        directory,
+        files: files as [string, ...string[]],
+        allLocal: staged.length === assetIds.length,
+        isCurrent: () => staged.every((source) => source.isCurrent()),
+      };
     } catch (error) {
       await rm(directory, { recursive: true, force: true });
       if (error instanceof Error && error.message.includes('原文件')) throw error;
@@ -239,11 +282,12 @@ export class OriginalDragExporter {
     );
   }
 
-  private async fetchOriginalWithPacing(
+  private async download(
     assetId: string,
-    signal: AbortSignal | undefined,
+    partialPath: string,
+    signal: AbortSignal,
     libraryMode: OriginalLibraryMode,
-  ): Promise<Response> {
+  ): Promise<string> {
     const launch = this.requestQueue.then(async () => {
       const delayMs = Math.max(0, this.nextRequestAt - this.now());
       if (delayMs > 0) await delay(delayMs, signal);
@@ -255,7 +299,30 @@ export class OriginalDragExporter {
       () => undefined,
     );
     await launch;
-    return this.fetchOriginal(assetId, signal, libraryMode);
+    const response = await this.fetchOriginal(assetId, signal, libraryMode);
+    if (!response.ok || !response.body) {
+      throw new Error(`原文件下载失败（${response.status}）。`);
+    }
+    const requestedName = readResponseFileName(response.headers) ?? `${assetId}.bin`;
+    await pipeline(
+      Readable.fromWeb(response.body as globalThis.ReadableStream<Uint8Array>),
+      createWriteStream(partialPath, { flags: 'wx', mode: 0o600 }),
+      { signal },
+    );
+    await verifyContentLength(response.headers, partialPath);
+    return requestedName;
+  }
+}
+
+async function tryStageOriginal(source: LocalDragOriginal, destination: string) {
+  try {
+    const info = await lstat(source.filename);
+    if (!info.isFile() || info.size !== source.byteSize || !source.isCurrent()) return false;
+    await stageCaptureFile(source.filename, destination);
+    return true;
+  } catch (error) {
+    if (isMissingPath(error)) return false;
+    throw error;
   }
 }
 

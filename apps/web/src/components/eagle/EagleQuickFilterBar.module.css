@@ -250,47 +250,6 @@
   font-size: 12px;
 }
 
-.tagList {
-  max-height: 300px;
-  display: grid;
-  overflow: auto;
-}
-
-.tagList label {
-  min-height: 32px;
-  padding: 0 5px;
-  border-radius: 5px;
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  color: #c6c9ce;
-  cursor: pointer;
-  font-size: 11px;
-}
-
-.tagList label:hover {
-  background: #27292e;
-}
-
-.tagList label small {
-  color: #686e77;
-  font-size: 9px;
-}
-
-.tagColor {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
-
-.tagList p {
-  margin: 12px 0;
-  color: #70757d;
-  text-align: center;
-  font-size: 11px;
-}
-
 .choiceList,
 .visualChoices {
   display: grid;

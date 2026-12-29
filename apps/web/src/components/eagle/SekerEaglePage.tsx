@@ -1,7 +1,13 @@
+import type { LibraryTaskEntry } from './EagleTaskCenter';
+import { useLibraryShortcuts } from './useLibraryShortcuts';
 import { captureMediaUrl, useLocalCaptureCards } from './LocalCaptureCards';
 import { librarySendLabel } from '../../lib/library-labels';
 import { EagleTrashConfirmation } from './EagleTrashConfirmation';
-import { EagleConfirmationDialog } from './EagleConfirmationDialog';
+import {
+  LibraryActionConfirmation,
+  type LibraryDecision,
+  EagleConfirmationDialog,
+} from './EagleConfirmationDialog';
 import { mediaProcessingFailure } from '../../lib/media-processing-error';
 import { awaitWorkspaceRefreshBaseline } from '../../lib/workspace-refresh';
 import { isAcceptedOperation, observeAcceptedOperation } from '../../lib/accepted-operation';
@@ -17,7 +23,7 @@ import {
   EagleFavoriteButton,
   isLibraryFavorite,
   isFavoriteTag,
-  setLibraryFavorite,
+  useLibraryFavoriteCommand,
 } from './EagleFavoriteButton';
 import { IconChartBar } from '@tabler/icons-react';
 import { EagleSmartFolderStatus } from './EagleSmartFolderStatus';
@@ -146,6 +152,8 @@ import {
   getEagleViewerHighResolutionUrl,
 } from './eagle-media-sources';
 import { EagleBatchTagPicker } from './EagleBatchTagPicker';
+import { mapWithConcurrency } from '../../lib/async-pool';
+import { planTagRestoration } from './library-tag-restoration';
 import { LibraryUndoToast } from '../library/LibraryUndoToast';
 import { EagleColorPalette } from './EagleColorPalette';
 import type { EagleVectorWorkspaceView } from './EagleVectorWorkspace';
@@ -173,6 +181,7 @@ import {
 } from './eagle-workspace-cache';
 import { createEagleQueryKeys } from './eagle-query-keys';
 import { updatePhotoGroup } from '../../lib/photo-management-api';
+import { LibraryTaskButton } from './LibraryTaskButton';
 import { useEagleUploadController } from './useEagleUploadController';
 import { useEagleReferenceData } from './useEagleReferenceData';
 import { useEagleProcessingUpdates } from './useEagleProcessingUpdates';
@@ -283,7 +292,7 @@ export function SekerEaglePage({
   privacyRulesRevision = 0,
   onPrivacyRulesChange,
 }: SekerEaglePageProps) {
-  const { libraryMode, api } = useLibraryWorkspace();
+  const { libraryMode } = useLibraryWorkspace();
   const storeScope = JSON.stringify([ownerId, libraryMode]);
   const {
     api: {
@@ -317,7 +326,9 @@ export function SekerEaglePage({
     `${privacyVisibility?.enabled === true}:${privacyVisibility?.expiresAt ?? ''}:${privacyRulesRevision}`,
   );
   const metadataFormRef = useRef<HTMLFormElement>(null);
+  const [taskEntry, setTaskEntry] = useState<LibraryTaskEntry>();
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
+  const [decision, setDecision] = useState<LibraryDecision | null>(null);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [isSmartFolderDialogOpen, setIsSmartFolderDialogOpen] = useState(false);
   const [editingSmartFolder, setEditingSmartFolder] = useState<EagleSmartFolder | null>(null);
@@ -347,7 +358,8 @@ export function SekerEaglePage({
   const [undoToast, setUndoToast] = useState<{
     id: number;
     message: string;
-    run: () => void;
+    run: () => void | Promise<unknown>;
+    operationId?: string;
   } | null>(null);
   const {
     photoView,
@@ -394,6 +406,7 @@ export function SekerEaglePage({
     workspaceCache,
     selection,
   });
+  const searchInput = useRef<HTMLInputElement>(null);
   const [searchDraft, setSearchDraft] = useState(search);
   useEffect(() => setSearchDraft(search), [search]);
   const commitSearch = () => {
@@ -592,6 +605,15 @@ export function SekerEaglePage({
     (isAssetView && showsAssetControls && filtersExpanded) || isSmartFolderDialogOpen,
   );
   const resetAssetPrivacyState = useCallback(() => {
+    setDecision(null);
+    setTagPicker(null);
+    setUndoToast(null);
+    setPurgeTargetIds(null);
+    setPurgeConfirmText('');
+    setConfirmEmptyTrash(false);
+    setFailedAssetAction(null);
+    setIsSmartFolderDialogOpen(false);
+    setEditingSmartFolder(null);
     workspaceCache.clearNavigation();
     thumbnailScheduler.clear({ abortActive: true });
     thumbnailLoadService.dispose();
@@ -701,7 +723,10 @@ export function SekerEaglePage({
       !assets.length &&
       assetsQuery.hasNextPage &&
       !assetsQuery.isFetching &&
-      !assetsQuery.isFetchNextPageError &&
+      !assetsQuery.isError &&
+      !assetsQuery.isPlaceholderData &&
+      !filterInputsPending &&
+      showsAssetControls &&
       !workspaceCache.operations.hasPending()
     )
       void assetsQuery.fetchNextPage({ cancelRefetch: false });
@@ -710,7 +735,10 @@ export function SekerEaglePage({
     assets.length,
     assetsQuery.hasNextPage,
     assetsQuery.isFetching,
-    assetsQuery.isFetchNextPageError,
+    assetsQuery.isError,
+    assetsQuery.isPlaceholderData,
+    filterInputsPending,
+    showsAssetControls,
     assetsQuery.fetchNextPage,
     workspaceCache,
     operationRevision,
@@ -725,7 +753,7 @@ export function SekerEaglePage({
       assetsQuery.isPlaceholderData
     )
       return;
-    selection.reconcile(new Set(assetsById.keys()));
+    selection.reconcile(assetsById);
   }, [
     isAssetView,
     showsAssetControls,
@@ -733,31 +761,31 @@ export function SekerEaglePage({
     assetsQuery.isFetching,
     assetsQuery.isPlaceholderData,
     assetsById,
-    selectedAssetId,
   ]);
   const selectedAssetSet = useMemo(() => new Set(selectedAssetIds), [selectedAssetIds]);
   const selectedAssetMenuKey = useMemo(
-    () => `${storeScope}:${[...selectedAssetIds].sort().join(',')}`,
-    [storeScope, selectedAssetIds],
+    () => (assetContextMenu ? `${storeScope}:${selectedAssetIds.join(',')}` : ''),
+    [storeScope, selectedAssetIds, assetContextMenu],
   );
-  const selectedTransferAssets = useMemo(
-    () =>
-      selectedAssetIds.flatMap((id) => {
-        const asset = assetsById.get(id);
-        return asset ? [asset] : [];
-      }),
-    [selectedAssetIds, assetsById],
-  );
+  const selectedTransferAssets = useMemo(() => {
+    const selected: EagleAssetListItem[] = [];
+    for (const id of selectedAssetIds) {
+      const asset = assetsById.get(id);
+      if (asset) selected.push(asset);
+    }
+    return selected;
+  }, [selectedAssetIds, assetsById]);
+  const unloadedCount = selectedAssetIds.length - selectedTransferAssets.length;
+  // Admission checks all ids for owner, mode, media type and readiness in one
+  // batch. Only rule out invalid items we already know about locally.
   const sendBlockReason = useMemo(() => {
     if (libraryView === 'TRASH') return undefined;
-    if (selectedTransferAssets.length !== selectedAssetIds.length)
-      return t('部分所选尚未加载，暂不能发送。');
     if (selectedTransferAssets.some((asset) => !asset.mimeType.startsWith('image/')))
       return t('发送只支持图片；请先排除视频或音频。');
     if (selectedTransferAssets.some((asset) => asset.lifecycleStatus !== 'READY'))
       return t('部分素材仍在处理中，完成后才能发送。');
     return undefined;
-  }, [libraryView, selectedAssetIds.length, selectedTransferAssets]);
+  }, [libraryView, selectedTransferAssets]);
   const contextMenuAsset =
     selectedAssetIds.length === 1 ? (assetsById.get(selectedAssetIds[0]) ?? null) : null;
   const imageClipboardAvailable = canCopyImageToClipboard();
@@ -778,6 +806,7 @@ export function SekerEaglePage({
     selectedAssetVersions,
   } = useLibraryMatchingSelection({
     selection,
+    scope: editingScope + selectionScope,
     assetFilters,
     libraryView,
     quickFilters,
@@ -838,6 +867,7 @@ export function SekerEaglePage({
         assetId === selectedAsset?.id
           ? selectedAsset.manualTags
           : (assetsById.get(assetId)?.manualTags ?? []);
+      if (!tags?.length) continue;
       const uniqueTags = new Map(tags.map((tag) => [tag.id, tag]));
       uniqueTags.forEach((tag) => {
         const current = tagsById.get(tag.id);
@@ -943,8 +973,24 @@ export function SekerEaglePage({
     prependAnchor.clear,
   ]);
   useEffect(() => {
-    if (scrollTop <= 600 && !assetsQuery.isFetchPreviousPageError) loadPreviousPage();
-  }, [scrollTop, assetsQuery.isFetchPreviousPageError, loadPreviousPage]);
+    if (
+      scrollTop <= 600 &&
+      !assetsQuery.isError &&
+      !assetsQuery.isPlaceholderData &&
+      !filterInputsPending &&
+      isAssetView &&
+      showsAssetControls
+    )
+      loadPreviousPage();
+  }, [
+    scrollTop,
+    assetsQuery.isError,
+    assetsQuery.isPlaceholderData,
+    filterInputsPending,
+    isAssetView,
+    showsAssetControls,
+    loadPreviousPage,
+  ]);
   const masonryViewportIndex = useMemo(
     () => buildMasonryViewportIndex(masonryLayout.items),
     [masonryLayout.items],
@@ -971,25 +1017,34 @@ export function SekerEaglePage({
       }),
     [sectionViewportIndex, scrollTop, viewportHeight],
   );
-  const observedAssets = useMemo(() => {
-    const observedIds = new Set(visibleMasonryItems.map((item) => item.id));
-    selectedAssetIds.forEach((assetId) => observedIds.add(assetId));
-    if (selectedAssetId) observedIds.add(selectedAssetId);
-    return [...observedIds].flatMap((assetId) => {
-      const observed = assetsById.get(assetId);
-      return observed ? [observed] : [];
+  // Selection can span the entire library. Resolve its processing members
+  // once per selection instead of walking every selected id on each scroll.
+  const selectedProcessing = useMemo(
+    () => ({
+      assets: selectedTransferAssets.filter((asset) => asset.lifecycleStatus === 'PROCESSING'),
+      members: selectedTransferAssets.flatMap(
+        (asset) => photoStacksByCover.get(asset.id)?.processingAssetIds ?? [],
+      ),
+    }),
+    [selectedTransferAssets, photoStacksByCover],
+  );
+  const visibleProcessing = useMemo(() => {
+    const assets = visibleMasonryItems.flatMap(({ id }) => {
+      const asset = assetsById.get(id);
+      return asset ? [asset] : [];
     });
-  }, [assetsById, selectedAssetId, selectedAssetIds, visibleMasonryItems]);
-  const processingStackMembers = useMemo(() => {
-    const visibleIds = new Set(observedAssets.map(({ id }) => id));
-    return photoStacks
-      .filter(({ cover }) => visibleIds.has(cover.id))
-      .flatMap((stack) => stack.processingAssetIds ?? []);
-  }, [observedAssets, photoStacks]);
+    return {
+      assets: [...assets, ...selectedProcessing.assets],
+      members: [
+        ...assets.flatMap((asset) => photoStacksByCover.get(asset.id)?.processingAssetIds ?? []),
+        ...selectedProcessing.members,
+      ],
+    };
+  }, [assetsById, visibleMasonryItems, photoStacksByCover, selectedProcessing]);
   useEagleProcessingUpdates({
-    additionalProcessingAssetIds: processingStackMembers,
-    assetsQueryKey: queryKeys.assets,
-    assets: observedAssets,
+    additionalProcessingAssetIds: visibleProcessing.members,
+    onRegroup: workspaceCache.scheduleRegroup,
+    assets: visibleProcessing.assets,
     enabled: isAssetView,
     assetStore,
     updatesQueryKey: queryKeys.assetUpdates,
@@ -1069,24 +1124,64 @@ export function SekerEaglePage({
     selectedAssetQuery.dataUpdatedAt,
     editingScope,
   ]);
-  const showUndo = (message: string, run: () => void) =>
-    setUndoToast({ id: Date.now(), message, run });
-  const removeManualTagWithUndo = (tag: { id: string; name: string }) => {
-    const assetIds = [...selectedAssetIds];
+  const showUndo = (message: string, run: () => void | Promise<unknown>, operationId?: string) =>
+    setUndoToast({ id: Date.now(), message, run, operationId });
+  // Admission is not completion. Promote the undo only after an unambiguous,
+  // successful receipt and replace its generic completion notice.
+  useEffect(() => {
+    if (!undoToast?.operationId) return;
+    const row = workspaceCache.operations.get(undoToast.operationId);
+    if (row?.pending) return;
+    const summary = row?.summary;
+    if (
+      !summary ||
+      row.dismissed ||
+      row.message ||
+      summary.state !== 'COMPLETED' ||
+      !summary.completed ||
+      summary.failed ||
+      summary.cancelled ||
+      summary.skipped ||
+      summary.privacyChanged
+    ) {
+      setUndoToast(null);
+      return;
+    }
+    workspaceCache.operations.dismiss(row.id);
+    setUndoToast({ ...undoToast, operationId: undefined });
+  }, [operationRevision, undoToast, workspaceCache]);
+  const removeManualTags = (assetIds: string[], tagIds: string[], name?: string) => {
+    const restore = planTagRestoration(assetIds, tagIds, (id) =>
+      id === selectedAsset?.id ? selectedAsset : assetsById.get(id),
+    );
     batchTagMutation.mutate(
-      { assetIds, removeTagIds: [tag.id] },
+      { assetIds, removeTagIds: tagIds },
       {
-        onSuccess: () =>
+        onSuccess: (result) => {
+          if (!restore || (!isAcceptedOperation(result) && result.privacyChangedAssetCount)) return;
+          const message = name
+            ? t('已从 {{value1}} 项素材移除「{{value2}}」', { value1: restore.count, value2: name })
+            : t('已从 {{value1}} 项素材移除 {{value2}} 个标签', {
+                value1: restore.count,
+                value2: tagIds.length,
+              });
           showUndo(
-            t('已从 {{value1}} 项素材移除「{{value2}}」', {
-              value1: assetIds.length,
-              value2: tag.name,
-            }),
-            () => batchTagMutation.mutate({ assetIds, addTagIds: [tag.id] }),
-          ),
+            message,
+            () =>
+              mapWithConcurrency(restore.batches, 4, (batch) =>
+                batchTagMutation.mutateAsync(batch),
+              ),
+            isAcceptedOperation(result) ? result.id : undefined,
+          );
+        },
       },
     );
   };
+  const undoMutation = useMutation({
+    mutationFn: async (run: () => void | Promise<unknown>) => {
+      await run();
+    },
+  });
   const saveEditedMetadata = () => {
     if (
       !selectedAsset ||
@@ -1106,17 +1201,21 @@ export function SekerEaglePage({
   );
   useEffect(() => {
     const sentinel = pageSentinelRef.current;
-    if (!sentinel || typeof IntersectionObserver === 'undefined') return undefined;
+    if (
+      !sentinel ||
+      typeof IntersectionObserver === 'undefined' ||
+      !assetsQuery.hasNextPage ||
+      assetsQuery.isFetching ||
+      assetsQuery.isPlaceholderData ||
+      assetsQuery.isError ||
+      filterInputsPending ||
+      !isAssetView ||
+      !showsAssetControls
+    )
+      return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (
-          entry.isIntersecting &&
-          !assetsQuery.isPlaceholderData &&
-          assetsQuery.hasNextPage &&
-          !assetsQuery.isFetchingNextPage
-        ) {
-          void assetsQuery.fetchNextPage();
-        }
+        if (entry.isIntersecting) void assetsQuery.fetchNextPage({ cancelRefetch: false });
       },
       { root: assetViewportRef.current, rootMargin: '600px' },
     );
@@ -1125,8 +1224,12 @@ export function SekerEaglePage({
   }, [
     assetsQuery.fetchNextPage,
     assetsQuery.hasNextPage,
-    assetsQuery.isFetchingNextPage,
+    assetsQuery.isFetching,
     assetsQuery.isPlaceholderData,
+    assetsQuery.isError,
+    filterInputsPending,
+    isAssetView,
+    showsAssetControls,
     libraryView,
   ]);
   const resetFilters = () => {
@@ -1166,6 +1269,7 @@ export function SekerEaglePage({
     setTagPicker(null);
   };
   const changeLibraryView = (view: EagleLibraryView) => {
+    if (view === 'PROCESSING') setTaskEntry(undefined);
     navigateLibrary({ view });
     if (view === 'VECTOR_REVIEW' || view === 'VECTOR_UNCLASSIFIED') {
       void queryClient.invalidateQueries({ queryKey: queryKeys.vectorSummary });
@@ -1175,18 +1279,39 @@ export function SekerEaglePage({
     navigateLibrary({ view: 'ACTIVE', photoView });
   const applySmartFolder = (folder: EagleSmartFolder) =>
     navigateLibrary({ view: 'SMART_FOLDER', folder });
-  const deleteSmartFolder = (folder: EagleSmartFolder) => {
-    if (
-      window.confirm(t('删除智能文件夹“{{value1}}”？素材本身不会被删除。', { value1: folder.name }))
-    )
-      deleteSmartFolderMutation.mutate(folder);
-  };
+  const deleteSmartFolder = (folder: EagleSmartFolder) =>
+    setDecision({
+      title: t('删除智能文件夹'),
+      description: t('删除智能文件夹“{{value1}}”？素材本身不会被删除。', { value1: folder.name }),
+      confirmLabel: t('删除'),
+      onConfirm: () => {
+        setDecision(null);
+        deleteSmartFolderMutation.mutate(folder);
+      },
+    });
+  const confirmClearTags = () =>
+    setDecision({
+      title: t('清空所有人工标签'),
+      description:
+        unloadedCount === 0
+          ? t(
+              '将清除 {{value1}} 项素材上的全部人工标签，共涉及 {{value2}} 个不同标签。AI 自动标签不受影响。确认继续？',
+              {
+                value1: selectedAssetIds.length,
+                value2: selectedManualTagSummaries.length,
+              },
+            )
+          : t('将清除所选 {{count}} 项上的全部人工标签。AI 自动标签不受影响。', {
+              count: selectedAssetIds.length,
+            }),
+      confirmLabel: t('清空所有人工标签'),
+      onConfirm: () => {
+        setDecision(null);
+        batchTagMutation.mutate({ assetIds: selectedAssetIds, clearAll: true });
+      },
+    });
   const selectAsset = (assetId: string, gesture: EagleSelectionGesture) =>
-    selection.select(
-      assets.map((asset) => asset.id),
-      assetId,
-      gesture,
-    );
+    selection.select(gesture === 'single' ? [] : Array.from(assetsById.keys()), assetId, gesture);
   const {
     desktopAssetDragBridge,
     assetDragSession,
@@ -1227,18 +1352,6 @@ export function SekerEaglePage({
       return true;
     },
   });
-  useEffect(() => {
-    if (tagPicker) return undefined;
-    if (!selectionMode && !isBatchSelection && !assetContextMenu) return undefined;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      if (assetContextMenu) setAssetContextMenu(null);
-      else clearAssetSelection();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [assetContextMenu, clearAssetSelection, isBatchSelection, selectionMode, tagPicker]);
   const handleAssetClick = (event: MouseEvent<HTMLButtonElement>, assetId: string) => {
     setAssetContextMenu(null);
     if (
@@ -1271,17 +1384,17 @@ export function SekerEaglePage({
     event.stopPropagation();
     if (compact) {
       setSelectionMode(true);
-      if (!selectedAssetIds.includes(assetId)) selectAsset(assetId, 'toggle');
+      if (!selectedAssetSet.has(assetId)) selectAsset(assetId, 'toggle');
       return;
     }
-    if (!selectedAssetIds.includes(assetId)) selectAsset(assetId, 'single');
+    if (!selectedAssetSet.has(assetId)) selectAsset(assetId, 'single');
     openAssetContextMenu(event.clientX, event.clientY);
   };
   const openAssetContextMenu = (x: number, y: number) => {
     setAssetActionError(null);
     setAssetContextMenu({
-      x: Math.max(8, Math.min(x, window.innerWidth - 228)),
-      y: Math.max(8, Math.min(y, window.innerHeight - 280)),
+      x: Math.max(8, x),
+      y: Math.max(8, y),
     });
   };
   const locationId = assetLocator.location?.assetId;
@@ -1316,8 +1429,10 @@ export function SekerEaglePage({
     event: ReactKeyboardEvent<HTMLButtonElement>,
     asset: EagleAssetListItem,
   ) => {
+    if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
+      if (event.repeat) return;
       if (selectionMode) selectAsset(asset.id, 'toggle');
       else {
         selectAsset(asset.id, 'single');
@@ -1325,174 +1440,56 @@ export function SekerEaglePage({
       }
     }
   };
+  const changeFavorite = useLibraryFavoriteCommand();
   const shortcutFavorite = useMutation({
     mutationFn: ({ ids, enabled }: { ids: string[]; enabled: boolean }) =>
-      setLibraryFavorite(api, ids, enabled),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.root }),
-    onError: (error) => window.alert(error.message),
+      changeFavorite(ids, enabled),
   });
-  const shortcutState = useRef({
-    assets,
-    selectedAssetIds,
-    selectedAssetId,
-    selectedAssetVersions,
-    libraryView,
-    isAssetView,
-    showsAssetControls,
-    tagPickerOpen: tagPicker !== null,
-    selectAllAssets,
-    openAssetPreview,
-    setTagPicker,
-    trashMutation,
-    restoreMutation,
-    ratingMutation,
-    shortcutFavorite,
-    selectedManualTagSummaries,
-    showUndo,
-    openShortcuts: () => setShortcutsOpen(true),
+  useLibraryShortcuts({
+    enabled:
+      isAssetView &&
+      showsAssetControls &&
+      !tagPicker &&
+      !filterInputsPending &&
+      !assetsQuery.isPlaceholderData,
+    readOnly: isSelectedAssetReadOnly,
+    hasSelection: selectedAssetIds.length > 0,
+    selectionMode,
+    menuOpen: Boolean(assetContextMenu),
+    closeMenu: () => setAssetContextMenu(null),
+    clearSelection: clearAssetSelection,
+    showHelp: () => setShortcutsOpen(true),
+    selectAll: () => {
+      if (resolvingSelection) return;
+      const loaded = Array.from(assetsById.keys());
+      if (isBatchSelection && loaded.every((id) => selectedAssetSet.has(id))) return;
+      // Selecting the visible range again must never discard off-page picks.
+      const ids = unloadedCount
+        ? [...loaded, ...selectedAssetIds.filter((id) => !assetsById.has(id))]
+        : loaded;
+      selectAllAssets(ids, assetsById);
+    },
+    selectAsset,
+    preview: () => {
+      const asset =
+        selectedAssetIds.length === 1 && selectedAssetId && assetsById.get(selectedAssetId);
+      if (asset) openAssetPreview(asset);
+    },
+    trash: () => trashMutation.mutate(selectedAssetIds),
+    tag: () => {
+      batchTagMutation.reset();
+      createBatchTagMutation.reset();
+      setTagPicker({ mode: 'add', assetIds: selectedAssetIds });
+    },
+    favorite: () => {
+      if (shortcutFavorite.isPending) return;
+      const applied =
+        selectedManualTagSummaries.find(({ tag }) => isFavoriteTag(tag))?.assetCount ===
+        selectedAssetIds.length;
+      shortcutFavorite.mutate({ ids: selectedAssetIds, enabled: !applied });
+    },
+    rate: (rating) => ratingMutation.mutate({ assets: selectedAssetVersions, rating }),
   });
-  shortcutState.current = {
-    assets,
-    selectedAssetIds,
-    selectedAssetId,
-    selectedAssetVersions,
-    libraryView,
-    isAssetView,
-    showsAssetControls,
-    tagPickerOpen: tagPicker !== null,
-    selectAllAssets,
-    openAssetPreview,
-    setTagPicker,
-    trashMutation,
-    restoreMutation,
-    ratingMutation,
-    shortcutFavorite,
-    selectedManualTagSummaries,
-    showUndo,
-    openShortcuts: () => setShortcutsOpen(true),
-  };
-  useEffect(() => {
-    const onShortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        target.closest('input, textarea, select, [contenteditable="true"]')
-      )
-        return;
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      const state = shortcutState.current;
-      if (!state.isAssetView || !state.showsAssetControls || state.tagPickerOpen) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
-        if (!state.assets.length) return;
-        event.preventDefault();
-        state.selectAllAssets(state.assets.map((asset) => asset.id));
-        return;
-      }
-      if (event.key.startsWith('Arrow')) {
-        event.preventDefault();
-        const cards = [...document.querySelectorAll<HTMLElement>('[data-asset-id]')];
-        if (!cards.length) return;
-        const current =
-          document.activeElement instanceof HTMLElement
-            ? document.activeElement.closest<HTMLElement>('[data-asset-id]')
-            : null;
-        if (!current) {
-          cards[0]?.focus();
-          return;
-        }
-        const rect = current.getBoundingClientRect();
-        let best: HTMLElement | null = null;
-        let bestScore = Number.POSITIVE_INFINITY;
-        for (const card of cards) {
-          if (card === current) continue;
-          const candidate = card.getBoundingClientRect();
-          const dx = candidate.left + candidate.width / 2 - (rect.left + rect.width / 2);
-          const dy = candidate.top + candidate.height / 2 - (rect.top + rect.height / 2);
-          const horizontal =
-            event.key === 'ArrowRight' ? dx > 0 : event.key === 'ArrowLeft' ? dx < 0 : false;
-          const vertical =
-            event.key === 'ArrowDown' ? dy > 0 : event.key === 'ArrowUp' ? dy < 0 : false;
-          if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-            if (!horizontal) continue;
-          } else if (!vertical) continue;
-          const score =
-            (event.key === 'ArrowRight' || event.key === 'ArrowLeft'
-              ? Math.abs(dx)
-              : Math.abs(dy)) +
-            (event.key === 'ArrowRight' || event.key === 'ArrowLeft'
-              ? Math.abs(dy)
-              : Math.abs(dx)) *
-              2;
-          if (score < bestScore) {
-            bestScore = score;
-            best = card;
-          }
-        }
-        if (!best) {
-          const index = cards.indexOf(current);
-          const next =
-            event.key === 'ArrowRight' || event.key === 'ArrowDown'
-              ? cards[index + 1]
-              : cards[index - 1];
-          best = next ?? null;
-        }
-        best?.focus();
-        return;
-      }
-      if (!state.selectedAssetIds.length) return;
-      if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (state.libraryView === 'TRASH') return;
-        event.preventDefault();
-        const ids = [...state.selectedAssetIds];
-        state.trashMutation.mutate(ids, {
-          onSuccess: () =>
-            state.showUndo(t('已将 {{value1}} 项素材移到回收站', { value1: ids.length }), () =>
-              state.restoreMutation.mutate(ids),
-            ),
-        });
-        return;
-      }
-      if (event.key.toLowerCase() === 't' && !event.metaKey && !event.ctrlKey) {
-        if (state.libraryView !== 'ACTIVE' && state.libraryView !== 'PRIVATE') return;
-        event.preventDefault();
-        state.setTagPicker({ mode: 'add', assetIds: [...state.selectedAssetIds] });
-        return;
-      }
-      if (event.key.toLowerCase() === 'f' && !event.metaKey && !event.ctrlKey) {
-        if (state.libraryView === 'TRASH') return;
-
-        if (event.repeat || state.shortcutFavorite.isPending) return;
-        event.preventDefault();
-        const applied =
-          state.selectedManualTagSummaries.find(({ tag }) => isFavoriteTag(tag))?.assetCount ===
-          state.selectedAssetIds.length;
-        state.shortcutFavorite.mutate({ ids: [...state.selectedAssetIds], enabled: !applied });
-        return;
-      }
-      if (event.key === '?' || (event.key === '/' && event.shiftKey)) {
-        event.preventDefault();
-        state.openShortcuts();
-        return;
-      }
-      if (event.key === ' ' && state.selectedAssetIds.length === 1) {
-        const asset = state.assets.find((item) => item.id === state.selectedAssetId);
-        if (!asset) return;
-        event.preventDefault();
-        state.openAssetPreview(asset);
-        return;
-      }
-      if (/^[0-5]$/u.test(event.key) && state.libraryView !== 'TRASH') {
-        event.preventDefault();
-        state.ratingMutation.mutate({
-          assets: state.selectedAssetVersions,
-          rating: event.key === '0' ? null : Number(event.key),
-        });
-      }
-    };
-    window.addEventListener('keydown', onShortcut);
-    return () => window.removeEventListener('keydown', onShortcut);
-  }, []);
   const cardActionsRef = useRef({
     handleAssetClick,
     handleAssetContextMenu,
@@ -1596,6 +1593,7 @@ export function SekerEaglePage({
         selecting={selectionMode}
         count={selectedAssetIds.length}
         onToggle={() => (selectionMode ? clearAssetSelection() : setSelectionMode(true))}
+        onClear={clearAssetSelection}
         onSelectAllMatching={() => void resolveAllMatching()}
         resolvingCount={resolvingSelection?.count ?? null}
         onActions={(event) => {
@@ -2046,6 +2044,24 @@ export function SekerEaglePage({
           />
         </label>
       )}
+      {!compact && (
+        <LibraryTaskButton
+          key={storeScope + privateVisible}
+          queue={uploadController.queue}
+          operations={workspaceCache.operations}
+        >
+          <AsyncViewBoundary>
+            <EagleTaskCenter
+              includePrivate={privateVisible}
+              upload={uploadController}
+              onOpenCenter={(entry) => {
+                setTaskEntry(entry);
+                navigateLibrary({ view: 'PROCESSING' });
+              }}
+            />
+          </AsyncViewBoundary>
+        </LibraryTaskButton>
+      )}
       <button
         type="button"
         className={isInspectorOpen ? styles.filterActive : undefined}
@@ -2197,6 +2213,8 @@ export function SekerEaglePage({
           ) : libraryView === 'PROCESSING' ? (
             <AsyncViewBoundary>
               <EagleTaskCenter
+                initial={taskEntry}
+                upload={uploadController}
                 key={`${storeScope}:${privateVisible}`}
                 includePrivate={privateVisible}
                 canManageProcessing={canManageProcessing}
@@ -2262,7 +2280,7 @@ export function SekerEaglePage({
               onUpdateManualTagGroup={(group, changes) =>
                 updateTagGroupMutation.mutateAsync({ group, changes })
               }
-              onDeleteManualTagGroup={(group) => deleteTagGroupMutation.mutate(group)}
+              onDeleteManualTagGroup={(group) => deleteTagGroupMutation.mutateAsync(group)}
               onSelectTag={(tagId) => showAssetsForTag(tagId)}
               onMergeManualTags={mergeManualTags}
             />
@@ -2340,7 +2358,9 @@ export function SekerEaglePage({
                       <input
                         type="search"
                         aria-label={libraryMode === 'PHOTO' ? t('搜索照片') : t('搜索素材')}
-                        placeholder={t('搜索名称或描述画面内容，回车搜索')}
+                        placeholder={t('搜索名称或描述画面内容')}
+                        title={t('搜索名称或描述画面内容，回车搜索')}
+                        ref={searchInput}
                         enterKeyHint="search"
                         value={searchDraft}
                         onChange={(event) => {
@@ -2349,12 +2369,15 @@ export function SekerEaglePage({
                           if (!value.trim() && search) setSearch('');
                         }}
                         onKeyDown={(event) => {
-                          if (
-                            event.key !== 'Enter' ||
-                            event.nativeEvent.isComposing ||
-                            event.keyCode === 229
-                          )
+                          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            if (searchDraft !== search) setSearchDraft(search);
+                            else if (search) setSearch('');
+                            else event.currentTarget.blur();
                             return;
+                          }
+                          if (event.key !== 'Enter') return;
                           event.preventDefault();
                           commitSearch();
                         }}
@@ -2366,6 +2389,7 @@ export function SekerEaglePage({
                           onClick={() => {
                             setSearchDraft('');
                             setSearch('');
+                            searchInput.current?.focus();
                           }}
                         >
                           <IconX size={14} />
@@ -2440,24 +2464,26 @@ export function SekerEaglePage({
                   {colorCoverage.percentage}%）
                 </div>
               ) : null}
-              {(trashMutation.isError ||
-                restoreMutation.isError ||
-                emptyTrashMutation.isError ||
-                updateSmartFolderMutation.isError ||
-                deleteSmartFolderMutation.isError ||
-                moveSmartFolderMutation.isError) && (
-                <div className={styles.errorBar} role="alert">
-                  {
-                    (
-                      trashMutation.error ??
-                      restoreMutation.error ??
-                      emptyTrashMutation.error ??
-                      updateSmartFolderMutation.error ??
-                      deleteSmartFolderMutation.error ??
-                      moveSmartFolderMutation.error
-                    )?.message
-                  }
-                </div>
+              {[
+                shortcutFavorite,
+                undoMutation,
+                updateSmartFolderMutation,
+                deleteSmartFolderMutation,
+                moveSmartFolderMutation,
+              ].map(
+                ({ error, reset }, index) =>
+                  error && (
+                    <div
+                      key={index}
+                      className={`${styles.errorBar} ${styles.dismissibleError}`}
+                      role="alert"
+                    >
+                      <span>{error.message}</span>
+                      <button type="button" aria-label={t('关闭')} onClick={reset}>
+                        <IconX size={14} />
+                      </button>
+                    </div>
+                  ),
               )}
               {libraryMode === 'PHOTO' && photoView === 'statistics' && (
                 <AsyncViewBoundary>
@@ -2529,9 +2555,21 @@ export function SekerEaglePage({
                 >
                   <div className={styles.scrollContent}>
                     {assetsQuery.isFetchPreviousPageError && (
-                      <button type="button" onClick={loadPreviousPage}>
-                        {t('重试')}
-                      </button>
+                      <div className={`${styles.errorBar} ${styles.dismissibleError}`} role="alert">
+                        <span>
+                          {t('加载失败：')}
+                          {assetsQuery.error.message}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            loadPreviousPage();
+                          }}
+                        >
+                          {t('重试加载上一页')}
+                        </button>
+                      </div>
                     )}
                     {assetsQuery.isLoading && (
                       <div
@@ -2546,15 +2584,30 @@ export function SekerEaglePage({
                         ))}
                       </div>
                     )}
-                    {assetsQuery.isError && (
-                      <div className={styles.emptyState}>
-                        {' ' + t('加载失败：')}
-                        {assetsQuery.error.message}
-                        <button type="button" onClick={() => void assetsQuery.refetch()}>
-                          {' ' + t('重试') + ' '}
-                        </button>
-                      </div>
-                    )}
+                    {assetsQuery.isError &&
+                      !assetsQuery.isFetchNextPageError &&
+                      !assetsQuery.isFetchPreviousPageError && (
+                        <div
+                          role="alert"
+                          className={
+                            assets.length
+                              ? `${styles.errorBar} ${styles.dismissibleError}`
+                              : styles.emptyState
+                          }
+                        >
+                          {' ' + t('加载失败：')}
+                          {assetsQuery.error.message}
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void assetsQuery.refetch();
+                            }}
+                          >
+                            {' ' + t('重试') + ' '}
+                          </button>
+                        </div>
+                      )}
                     {!assetsQuery.isLoading &&
                     !assetsQuery.isError &&
                     assets.length === 0 &&
@@ -2661,6 +2714,23 @@ export function SekerEaglePage({
                       })}
                     </div>
                     <div ref={pageSentinelRef} className={styles.pageSentinel} aria-hidden="true" />
+                    {assetsQuery.isFetchNextPageError && (
+                      <div className={`${styles.errorBar} ${styles.dismissibleError}`} role="alert">
+                        <span>
+                          {t('加载失败：')}
+                          {assetsQuery.error.message}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void assetsQuery.fetchNextPage({ cancelRefetch: false });
+                          }}
+                        >
+                          {t('重试加载更多')}
+                        </button>
+                      </div>
+                    )}
                     {assetsQuery.isFetchingNextPage && (
                       <div className={styles.pageLoading}>{t('正在加载更多素材…')}</div>
                     )}
@@ -2796,7 +2866,11 @@ export function SekerEaglePage({
                     {selectedAssetIds.length > 1 && (
                       <p className={styles.batchTagSummary}>
                         {' ' +
-                          t('标签后的数字表示拥有该标签的素材数；移除操作会作用于全部所选素材。') +
+                          (unloadedCount === 0
+                            ? t(
+                                '标签后的数字表示拥有该标签的素材数；移除操作会作用于全部所选素材。',
+                              )
+                            : t('仅统计已加载项目的标签。操作会应用到全部所选项目。')) +
                           ' '}
                       </p>
                     )}
@@ -2805,7 +2879,7 @@ export function SekerEaglePage({
                         <span key={tag.id} className={styles.tagAssigned}>
                           {tag.name}
                           {selectedAssetIds.length > 1
-                            ? ` · ${assetCount}/${selectedAssetIds.length}`
+                            ? ` · ${assetCount}/${selectedTransferAssets.length}`
                             : ''}
                           <button
                             type="button"
@@ -2825,7 +2899,7 @@ export function SekerEaglePage({
                                   })
                             }
                             disabled={isSelectedAssetReadOnly || batchTagMutation.isPending}
-                            onClick={() => removeManualTagWithUndo(tag)}
+                            onClick={() => removeManualTags(selectedAssetIds, [tag.id], tag.name)}
                           >
                             ×
                           </button>
@@ -2851,22 +2925,7 @@ export function SekerEaglePage({
                           className={styles.tagClearAll}
                           aria-label={t('清空所有人工标签')}
                           disabled={isSelectedAssetReadOnly || batchTagMutation.isPending}
-                          onClick={() => {
-                            const confirmed = window.confirm(
-                              t(
-                                '将清除 {{value1}} 项素材上的全部人工标签，共涉及 {{value2}} 个不同标签。AI 自动标签不受影响。确认继续？',
-                                {
-                                  value1: selectedAssetIds.length,
-                                  value2: selectedManualTagSummaries.length,
-                                },
-                              ),
-                            );
-                            if (!confirmed) return;
-                            batchTagMutation.mutate({
-                              assetIds: selectedAssetIds,
-                              clearAll: true,
-                            });
-                          }}
+                          onClick={confirmClearTags}
                         >
                           <IconTrash size={14} />
                           {' ' + t('清空所有人工标签') + ' '}
@@ -3089,14 +3148,20 @@ export function SekerEaglePage({
           count={selectedAssetIds.length}
           onClose={() => setAssetContextMenu(null)}
         >
-          {libraryView !== 'TRASH' && selectedTransferAssets.length === selectedAssetIds.length && (
-            <EagleFavoriteButton assets={selectedTransferAssets} role="menuitem" />
+          {libraryView !== 'TRASH' && (
+            <EagleFavoriteButton
+              assetIds={selectedAssetIds}
+              assets={selectedTransferAssets}
+              role="menuitem"
+              onApplied={() => setAssetContextMenu(null)}
+            />
           )}
           {libraryView !== 'TRASH' &&
             LIBRARY_MODES.filter((mode) => mode !== libraryMode).map((mode, index) => (
               <EagleSendAssetsMenuItem
                 key={`${selectedAssetMenuKey}:${mode}`}
                 assetIds={selectedAssetIds}
+                unloadedCount={unloadedCount}
                 label={librarySendLabel(mode)}
                 targetMode={mode}
                 disabled={Boolean(sendBlockReason)}
@@ -3178,7 +3243,7 @@ export function SekerEaglePage({
             <button
               type="button"
               role="menuitem"
-              aria-label={t('删除人工标签')}
+              aria-label={t('移除人工标签')}
               disabled={batchTagMutation.isPending || selectedManualTagSummaries.length === 0}
               onClick={() => {
                 setAssetContextMenu(null);
@@ -3187,7 +3252,7 @@ export function SekerEaglePage({
               }}
             >
               <IconTagsOff size={15} />
-              {' ' + t('删除人工标签…') + ' '}
+              {' ' + t('移除人工标签…') + ' '}
             </button>
           )}
           {libraryView === 'ACTIVE' || libraryView === 'PRIVATE' ? (
@@ -3233,6 +3298,9 @@ export function SekerEaglePage({
         />
       )}
 
+      {decision && (
+        <LibraryActionConfirmation decision={decision} onClose={() => setDecision(null)} />
+      )}
       {failedAssetAction && (
         <EagleConfirmationDialog
           title={t('处理失败')}
@@ -3255,6 +3323,7 @@ export function SekerEaglePage({
               )}
               <button
                 type="button"
+                data-intent="danger"
                 disabled={trashMutation.isPending}
                 onClick={() => {
                   trashMutation.mutate([failedAssetAction.id]);
@@ -3263,7 +3332,7 @@ export function SekerEaglePage({
               >
                 {t('删除（移到回收站）')}
               </button>
-              <button type="button" onClick={() => setFailedAssetAction(null)}>
+              <button type="button" data-initial-focus onClick={() => setFailedAssetAction(null)}>
                 {t('关闭')}
               </button>
             </>
@@ -3280,6 +3349,10 @@ export function SekerEaglePage({
               <li>
                 <kbd>⌘/Ctrl + A</kbd>
                 <span>{t('全选已加载素材')}</span>
+              </li>
+              <li>
+                <kbd>← ↑ ↓ →</kbd>
+                <span>{t('选择相邻项，按住 Shift 连选')}</span>
               </li>
               <li>
                 <kbd>Delete</kbd>
@@ -3328,6 +3401,8 @@ export function SekerEaglePage({
               <label>
                 <span>{t('输入“永久删除”以确认')}</span>
                 <input
+                  data-initial-focus
+                  disabled={purgeTrashMutation.isPending}
                   aria-label={t('确认永久删除')}
                   value={purgeConfirmText}
                   onChange={(event) => setPurgeConfirmText(event.currentTarget.value)}
@@ -3340,6 +3415,7 @@ export function SekerEaglePage({
             <>
               <button
                 type="button"
+                disabled={purgeTrashMutation.isPending}
                 onClick={() => {
                   setPurgeTargetIds(null);
                   setPurgeConfirmText('');
@@ -3349,15 +3425,16 @@ export function SekerEaglePage({
               </button>
               <button
                 type="button"
-                className={styles.dangerAction}
+                data-intent="danger"
                 disabled={purgeConfirmText !== t('永久删除') || purgeTrashMutation.isPending}
                 onClick={() => purgeTrashMutation.mutate(purgeTargetIds)}
               >
-                {t('永久删除')}
+                {purgeTrashMutation.isPending ? t('正在提交…') : t('永久删除')}
               </button>
             </>
           }
           onCancel={() => {
+            if (purgeTrashMutation.isPending) return;
             setPurgeTargetIds(null);
             setPurgeConfirmText('');
           }}
@@ -3380,6 +3457,7 @@ export function SekerEaglePage({
           tags={tagPicker.mode === 'remove' ? removableManualTags : manualTags}
           manualTagGroups={manualTagGroups}
           selectedAssetCountByTagId={selectedAssetCountByTagId}
+          countedAssetCount={selectedTransferAssets.length}
           pending={batchTagMutation.isPending}
           error={
             (
@@ -3395,40 +3473,18 @@ export function SekerEaglePage({
           onClose={() => setTagPicker(null)}
           onApply={(tagIds) => {
             const assetIds = tagPicker.assetIds;
-            const removing = tagPicker.mode === 'remove';
-            batchTagMutation.mutate(
-              {
-                assetIds,
-                addTagIds: removing ? [] : tagIds,
-                removeTagIds: removing ? tagIds : [],
-              },
-              {
-                onSuccess: () => {
-                  if (!removing) return;
-                  showUndo(
-                    t('已从 {{value1}} 项素材移除 {{value2}} 个标签', {
-                      value1: assetIds.length,
-                      value2: tagIds.length,
-                    }),
-                    () => batchTagMutation.mutate({ assetIds, addTagIds: tagIds }),
-                  );
-                },
-              },
-            );
+            if (tagPicker.mode === 'remove') removeManualTags(assetIds, tagIds);
+            else batchTagMutation.mutate({ assetIds, addTagIds: tagIds });
           }}
         />
       )}
 
-      {undoToast && (
+      {undoToast && !undoToast.operationId && (
         <LibraryUndoToast
           key={undoToast.id}
           message={undoToast.message}
           onDismiss={() => setUndoToast(null)}
-          onUndo={() => {
-            const action = undoToast.run;
-            setUndoToast(null);
-            action();
-          }}
+          onUndo={() => undoMutation.mutate(undoToast.run)}
         />
       )}
       <EagleDownloadQueue queue={workspaceCache.downloads} />
@@ -3465,7 +3521,7 @@ export function SekerEaglePage({
           }
           onUngrouped={(stack) =>
             showUndo(t('已取消「{{value1}}」的照片组', { value1: stack.cover.displayName }), () => {
-              void updatePhotoGroup(stack.id, { dismissed: false }).then(() =>
+              return updatePhotoGroup(stack.id, { dismissed: false }).then(() =>
                 queryClient.invalidateQueries({ queryKey: queryKeys.root }),
               );
             })

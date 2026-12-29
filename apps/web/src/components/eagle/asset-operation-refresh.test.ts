@@ -769,3 +769,127 @@ it('clears scoped photo privacy projections before a denied refetch while preser
     f.close();
   }
 });
+
+it.each(['ASSET_TAGS', 'ASSET_TAGS_REPLACE', 'ASSET_UPDATE'])(
+  'reads only loaded receipt members for %s, keeping unrelated pages intact',
+  async (commandType) => {
+    const f = fixture();
+    const facts = vi.fn(async (ids: readonly string[]) =>
+      ids.map((id) => ({ id, updatedAt: '2026-12-22', rowVersion: 3, mediaRevision: 1 })),
+    );
+    const api = await import('../../lib/eagle-api');
+    vi.spyOn(api, 'createEagleApi').mockReturnValue({
+      ...api.createEagleApi('PHOTO'),
+      listEagleAssetFacts: facts,
+    } as never);
+    const completed = {
+      ...summary('METADATA_COMMAND'),
+      commandType,
+      completed: 2,
+      failed: 0,
+      errors: [],
+      state: 'COMPLETED' as const,
+    };
+    const keys = createEagleQueryKeys('owner', 'PHOTO');
+    const search = keys.assetList('ACTIVE', { search: 'city' });
+    const tagFilter = keys.assetList('ACTIVE', { rules: { field: 'FAVORITE' } });
+    const count = keys.libraryCount(false, 0);
+    f.client.setQueryData(count, { count: 24 });
+    for (const key of [search, tagFilter]) f.client.setQueryData(key, f.data);
+    mocks.results.mockResolvedValue({
+      operation: completed,
+      revision: 'v1',
+      nextCursor: null,
+      membership: ['a-11', 'not-loaded'].map((id) => ({ id, state: 'ACTIVE', rowVersion: 3 })),
+      receipts: [{ status: 'COMPLETED', assetIds: ['a-11', 'not-loaded'], errorCode: null }],
+    });
+    try {
+      await f.refresher.reconcile('PHOTO', completed);
+      expect(facts).toHaveBeenCalledExactlyOnceWith(['a-11']);
+      expect(f.queryFn).not.toHaveBeenCalled();
+      expect(f.client.getQueryData(f.key)).toEqual(f.data);
+      expect(f.client.getQueryState(search)?.isInvalidated).toBe(true);
+      expect(f.client.getQueryState(tagFilter)?.isInvalidated).toBe(commandType !== 'ASSET_UPDATE');
+      expect(f.client.getQueryState(count)?.isInvalidated).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+      f.close();
+    }
+  },
+);
+
+it('rechecks all loaded facts when a tag changes privacy even with scoped receipts', async () => {
+  const f = fixture();
+  const api = await import('../../lib/eagle-api');
+  const facts = vi.fn(async (ids: readonly string[]) =>
+    ids.map((id) => ({ id, updatedAt: '2026-12-22', rowVersion: 3, mediaRevision: 1 })),
+  );
+  vi.spyOn(api, 'createEagleApi').mockReturnValue({
+    ...api.createEagleApi('PHOTO'),
+    listEagleAssetFacts: facts,
+  } as never);
+  const completed = {
+    ...summary('METADATA_COMMAND'),
+    commandType: 'ASSET_TAGS',
+    privacyChanged: true,
+    completed: 1,
+    failed: 0,
+    errors: [],
+    state: 'COMPLETED' as const,
+  };
+  mocks.results.mockResolvedValue({
+    operation: completed,
+    revision: 'v1',
+    nextCursor: null,
+    membership: [{ id: 'a-1', state: 'UNAVAILABLE', rowVersion: null }],
+    receipts: [{ assetIds: ['a-1'], status: 'COMPLETED', errorCode: null }],
+  });
+  try {
+    await f.refresher.reconcile('PHOTO', completed);
+    expect(facts.mock.calls[0][0]).toHaveLength(24);
+  } finally {
+    vi.restoreAllMocks();
+    f.close();
+  }
+});
+
+it('publishes the first import results with one read and preserves twelve loaded pages', async () => {
+  const f = fixture();
+  vi.useFakeTimers();
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  try {
+    const done = f.cache.uploads.add(
+      [new File([], 'a'), new File([], 'b')],
+      ['eagle', 'owner', 'PHOTO', 'assets'],
+      async (input) => {
+        if (input.name === 'b') await gate;
+        return { sessionId: input.name };
+      },
+      async (ids) =>
+        ids.map((id) => ({
+          id,
+          status: 'COMPLETED' as const,
+          eagleAssetId: id,
+          objectCleanupPending: false,
+          finalizationAttempts: 1,
+          lastError: null,
+        })),
+    );
+    await vi.advanceTimersByTimeAsync(400);
+    expect(f.queryFn).toHaveBeenCalledTimes(1);
+    const updated = f.client.getQueryData<typeof f.data>(f.key)!;
+    expect(updated.pages[0].assetIds).toEqual(['new', 'a-0', 'b-0']);
+    expect(updated.pageParams).toEqual(f.data.pageParams);
+    expect(updated.pages[11]).toEqual(f.data.pages[11]);
+    finish();
+    await vi.advanceTimersByTimeAsync(2000);
+    await done;
+  } finally {
+    finish();
+    f.close();
+    vi.useRealTimers();
+  }
+});

@@ -16,7 +16,7 @@ import {
   type EagleFilterRule,
 } from '@sekereagle/eagle-filter-core';
 import type { EagleManualTag } from '../../lib/eagle-api';
-import { searchAndSortEagleTags } from './eagle-tag-index';
+import { LibraryTagChoices } from './LibraryTagChoices';
 import styles from './EagleRuleBuilder.module.css';
 export type EagleFilterOptions = Partial<
   Record<EagleFilterField, Array<{ value: string; label: string }>>
@@ -511,27 +511,28 @@ function RuleTagPicker({
   onChange: (value: string[]) => void;
 }) {
   const [search, setSearch] = useState('');
-  const tagsById = useMemo(() => new Map(tags.map((tag) => [tag.id, tag])), [tags]);
-  const visibleTags = useMemo(
-    () =>
-      searchAndSortEagleTags(tags, search, value)
-        .slice(0, 100)
-        .map(({ tag }) => tag),
-    [search, tags, value],
+  const [open, setOpen] = useState(false);
+  const tokens = useMemo(
+    () => value.slice(0, 3).map((id) => ({ id, name: tags.find((tag) => tag.id === id)?.name })),
+    [tags, value],
   );
   const toggle = (id: string) =>
     onChange(value.includes(id) ? value.filter((candidate) => candidate !== id) : [...value, id]);
   return (
-    <details className={styles.tagPicker}>
+    <details className={styles.tagPicker} open={open}>
       <summary
+        onClick={(event) => {
+          event.preventDefault();
+          setOpen((current) => !current);
+        }}
         aria-label={t('选择{{value1}}', {
           value1: label,
         })}
       >
         {value.length ? (
           <span className={styles.tagTokens}>
-            {value.slice(0, 3).map((id) => (
-              <span key={id}>{tagsById.get(id)?.name ?? t('未知标签')}</span>
+            {tokens.map(({ id, name }) => (
+              <span key={id}>{name ?? t('未知标签')}</span>
             ))}
             {value.length > 3 && <span>+{value.length - 3}</span>}
           </span>
@@ -566,20 +567,9 @@ function RuleTagPicker({
             </button>
           )}
         </label>
-        <div className={styles.tagOptions}>
-          {visibleTags.map((tag) => (
-            <label key={tag.id}>
-              <input
-                type="checkbox"
-                checked={value.includes(tag.id)}
-                onChange={() => toggle(tag.id)}
-              />
-              <span>{tag.name}</span>
-              <small>{tag.assetCount}</small>
-            </label>
-          ))}
-          {!visibleTags.length && <p>{t('没有匹配标签')}</p>}
-        </div>
+        {open && (
+          <LibraryTagChoices tags={tags} search={search} selectedIds={value} onToggle={toggle} />
+        )}
       </div>
     </details>
   );

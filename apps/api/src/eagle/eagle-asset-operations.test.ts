@@ -382,13 +382,11 @@ test('the legacy send route also accepts a large selection and only enqueues ind
 });
 
 test('operation result receipts reject foreign, wrong-mode and locked private operations before reading items', async () => {
-  const queries: unknown[] = [];
+  const queries: Prisma.Sql[] = [];
   const prisma = {
-    eagleAssetOperation: {
-      findFirst: async (query: unknown) => {
-        queries.push(query);
-        return null;
-      },
+    $queryRaw: async (query: Prisma.Sql) => {
+      queries.push(query);
+      return [];
     },
     eagleAssetOperationItem: {
       findMany: () => {
@@ -410,29 +408,17 @@ test('operation result receipts reject foreign, wrong-mode and locked private op
     );
   }
   assert.deepEqual(
-    queries,
-    ['MATERIAL', 'PHOTO'].map((libraryMode) => ({
-      where: { id: 'operation', ownerId: 'owner', libraryMode, isPrivate: false },
-      select: {
-        id: true,
-        ownerId: true,
-        kind: true,
-        libraryMode: true,
-        targetMode: true,
-        undoOfId: true,
-        updatedAt: true,
-        inputIds: true,
-        privacyChanged: true,
-        queuedWeight: true,
-        runningWeight: true,
-        completedWeight: true,
-        skippedWeight: true,
-        failedWeight: true,
-        cancelledWeight: true,
-        errorCounts: true,
-      },
-    })),
+    queries.map((query) => query.values),
+    [
+      ['owner', 'MATERIAL', 'operation'],
+      ['owner', 'PHOTO', 'operation'],
+    ],
   );
+  for (const query of queries) {
+    assert.match(query.sql, /o\."ownerId" = \? AND o\."libraryMode" = \?/);
+    assert.match(query.sql, /AND NOT o\."isPrivate"/);
+    assert.match(query.sql, /AND o\.id = \?/);
+  }
 });
 
 test('receipts expose only scoped membership and versions, page by ordinal, and reject a changed revision', async () => {
@@ -467,8 +453,8 @@ test('receipts expose only scoped membership and versions, page by ordinal, and 
     errorCode: null,
   }));
   const prisma = {
-    $queryRaw: async () => [{ id: 'asset-0', rowVersion: 7, state: 'ACTIVE' }],
-    eagleAssetOperation: { findFirst: async () => operation },
+    $queryRaw: async (query: Prisma.Sql | TemplateStringsArray) =>
+      'sql' in query ? [operation] : [{ id: 'asset-0', rowVersion: 7, state: 'ACTIVE' }],
     eagleAssetOperationItem: {
       groupBy: async () => [],
       findMany: async (query: { where: { ordinal: { gte: number } } }) => {
@@ -512,8 +498,8 @@ test('receipts expose only scoped membership and versions, page by ordinal, and 
 test('in-flight results never pretend the queued selection is completed', async () => {
   const service = new EagleAssetOperationService(
     {
-      eagleAssetOperation: {
-        findFirst: async () => ({
+      $queryRaw: async () => [
+        {
           id: 'op',
           ownerId: 'owner',
           kind: 'TRASH',
@@ -525,8 +511,8 @@ test('in-flight results never pretend the queued selection is completed', async 
           skippedWeight: 0,
           failedWeight: 0,
           cancelledWeight: 0,
-        }),
-      },
+        },
+      ],
       eagleAssetOperationItem: {
         groupBy: async () => [],
         findMany: () => {

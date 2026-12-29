@@ -88,25 +88,26 @@
   margin: 6px 0 0;
   color: var(--ui-muted, inherit);
 }
-.queue ul {
+.items {
   list-style: none;
   padding: 0;
   margin: 10px 0 0;
   max-height: 220px;
   overflow: auto;
 }
-.queue li {
+.row {
+  height: 34px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 5px 0;
   border-top: 1px solid var(--ui-line);
 }
-.queue li:first-child {
-  border-top: none;
-}
+
 .name {
-  max-width: 240px;
+  flex: 1;
+  min-width: 72px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -116,7 +117,7 @@
   color: var(--ui-muted, inherit);
   font-variant-numeric: tabular-nums;
 }
-.queue li progress {
+.row progress {
   width: 120px;
 }
 .stateText {
@@ -133,7 +134,7 @@
   white-space: nowrap;
   max-width: 260px;
 }
-.queue li button {
+.row button {
   padding: 2px 9px;
   border: 1px solid var(--ui-line);
   border-radius: 6px;

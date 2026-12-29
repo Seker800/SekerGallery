@@ -63,6 +63,15 @@ it('retains the published original across an offline restart until explicitly re
       expect(await queue.listLocal(identity)).toMatchObject([{ assetId }]),
     );
     const [item] = await queue.listLocal(identity);
+    const published = await queue.publishedSources(identity, [assetId, item!.id]);
+    expect([...published.keys()]).toEqual([assetId]);
+    expect(published.get(assetId)?.isCurrent()).toBe(true);
+    for (const other of [
+      { ...identity, ownerId: 'other' },
+      { ...identity, deploymentId: 'other' },
+    ]) {
+      expect((await queue.publishedSources(other, [assetId])).size).toBe(0);
+    }
     await queue.acknowledgePublished(identity, [{ id: item!.id, assetId: 'wrong' }]);
     expect(await queue.listLocal(identity)).toMatchObject([{ acknowledged: false }]);
     await queue.acknowledgePublished(identity, [{ id: item!.id, assetId }]);
@@ -74,11 +83,17 @@ it('retains the published original across an offline restart until explicitly re
     try {
       expect(await offline.listLocal(identity)).toMatchObject([{ assetId, acknowledged: true }]);
       const source = await offline.localSource(identity, item!.id);
+      const restored = (await offline.publishedSources(identity, [assetId])).get(assetId);
+      expect(restored?.filename).toBe(source!.filename);
+      expect(source?.canStillRead({ ...identity, ownerId: 'other' })).toBe(false);
       expect(await readFile(source!.filename)).toEqual(Buffer.of(1));
       expect(await offline.removeLocalCopy({ ...identity, ownerId: 'other' }, item!.id)).toBe(
         false,
       );
       expect(await offline.removeLocalCopy(identity, item!.id)).toBe(true);
+      expect(restored?.isCurrent()).toBe(false);
+      expect(source?.canStillRead(identity)).toBe(false);
+      expect((await offline.publishedSources(identity, [assetId])).size).toBe(0);
       expect(await offline.listLocal(identity)).toEqual([]);
     } finally {
       offline.stop();

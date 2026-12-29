@@ -37,6 +37,6 @@ export function registerLibraryReadIpc(options: {
   });
   ipcMain.handle('desktop:reset-media-snapshot', (event) => {
     assertTrustedIpcSender(event);
-    options.snapshot()?.reset();
+    options.snapshot()?.invalidateProjections();
   });
 }

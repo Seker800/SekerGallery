@@ -1,3 +1,4 @@
+import { recordingSettings, recordingMimeType, type RecordingQuality } from './recording-quality';
 import type { CaptureBridge } from '../shared/capture-bridge';
 import type { Region } from '../shared/capture-pixels';
 
@@ -85,10 +86,30 @@ export async function recordSelection(
   maxPendingBytes: number,
   systemAudio: boolean,
   microphone: boolean,
+  quality: RecordingQuality,
 ) {
   const audio = systemAudio || microphone;
-  const mp4 = audio ? 'video/mp4;codecs=avc1.42001f,mp4a.40.2' : 'video/mp4;codecs=avc1.42001f';
-  const mimeType = [mp4, 'video/mp4'].find((type) => MediaRecorder.isTypeSupported(type));
+  // Only pad the right and bottom edges. Never rescale a selected pixel grid.
+  const width = region.width + (region.width % 2);
+  const height = region.height + (region.height % 2);
+  const target = recordingSettings(quality, width, height);
+  const { frameRate } = target;
+  const mimeType = await recordingMimeType(
+    audio,
+    (type) => MediaRecorder.isTypeSupported(type),
+    async (codec) =>
+      typeof VideoEncoder !== 'undefined' &&
+      !!(
+        await VideoEncoder.isConfigSupported({
+          codec,
+          width,
+          height,
+          framerate: frameRate,
+          bitrate: target.videoBitsPerSecond,
+          hardwareAcceleration: 'prefer-hardware',
+        })
+      ).supported,
+  );
   if (!mimeType) throw new Error('此电脑无法编码 MP4 录屏。');
   let source: MediaStream | undefined;
   let mic: MediaStream | undefined;
@@ -100,8 +121,13 @@ export async function recordSelection(
   await bridge.startRecording(mimeType, systemAudio, microphone, region);
   try {
     source = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: 30 },
-      audio: systemAudio,
+      video: {
+        width: { ideal: pixelWidth },
+        height: { ideal: pixelHeight },
+        frameRate: { ideal: frameRate, max: frameRate },
+      },
+      // Chromium can duplicate a mono downmix across both channels with echo cancellation.
+      audio: systemAudio ? { channelCount: { ideal: 2 }, echoCancellation: false } : false,
     });
     if (systemAudio && !source.getAudioTracks().some((track) => track.readyState === 'live'))
       throw new Error('没有取得电脑声音，请检查系统录音权限。');
@@ -123,8 +149,8 @@ export async function recordSelection(
     } else {
       const canvas = document.createElement('canvas');
       // H.264 encoders generally require even dimensions.
-      canvas.width = region.width + (region.width % 2);
-      canvas.height = region.height + (region.height % 2);
+      canvas.width = width;
+      canvas.height = height;
       const drawing = canvas.getContext('2d')!;
       output = canvas.captureStream(0);
       const track = output.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
@@ -156,7 +182,15 @@ export async function recordSelection(
       for (const track of destination.stream.getAudioTracks()) output.addTrack(track);
       await audioContext.resume();
     }
-    const recorder = new MediaRecorder(output, { mimeType });
+    const track = output.getVideoTracks()[0]!;
+    track.contentHint = 'detail';
+    const { videoBitsPerSecond } = recordingSettings(
+      quality,
+      width,
+      height,
+      source.getVideoTracks()[0]!.getSettings().frameRate,
+    );
+    const recorder = new MediaRecorder(output, { mimeType, videoBitsPerSecond });
     const slowDisk = await waitForRecorderStop(
       recorder,
       source,

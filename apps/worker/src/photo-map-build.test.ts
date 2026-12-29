@@ -10,7 +10,7 @@ test('no due dirty owner means no point extraction, aggregation or gallery acces
       return [];
     },
   };
-  assert.equal(await runPhotoMapBuildStep(client as never), false);
+  assert.equal(await runPhotoMapBuildStep(client as never), 'IDLE');
   assert.match(query, /SKIP LOCKED/);
   assert.match(query, /"availableAt"<=now\(\)/);
   assert.doesNotMatch(query, /EagleMediaJob/);
@@ -25,6 +25,13 @@ test('a spare NAS slot advances maps without waiting for all media to finish', (
   assert.equal(canAdvancePhotoMap(30000, 0, 2, 2), false);
   assert.equal(canAdvancePhotoMap(14000, 0, 0, 2), false);
   assert.equal(canAdvancePhotoMap(15000, 0, 0, 1), true);
+});
+
+test('only a committed partial build can immediately use an idle local worker', () => {
+  assert.equal(canAdvancePhotoMap(101, 100, 0, 2, true), true);
+  assert.equal(canAdvancePhotoMap(101, 100, 1, 2, true), false);
+  assert.equal(canAdvancePhotoMap(101, 100, 0, 0, true), false);
+  assert.equal(canAdvancePhotoMap(101, 100, 0, 2, false), false);
 });
 
 for (const stage of ['POINTS', 'LEVELS'] as const)

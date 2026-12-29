@@ -103,7 +103,17 @@ describe('offline-capable desktop connection page', () => {
     );
     const dom = new JSDOM(html, { url: 'https://connection.invalid/', runScripts: 'outside-only' });
     const clearLegacyCache = vi.fn(async () => ({ deleted: 3, deferred: 0, namespaces: 1 }));
-    Object.defineProperty(dom.window, 'confirm', { value: () => true, configurable: true });
+    const dialog = dom.window.document.querySelector('#maintenance-confirmation')!;
+    Object.assign(dialog, {
+      open: false,
+      showModal() {
+        Object.assign(dialog, { open: true });
+      },
+      close() {
+        Object.assign(dialog, { open: false });
+      },
+    });
+    const clearCache = vi.fn();
     Object.defineProperty(dom.window, 'sekerDesktop', {
       value: {
         getConnectionManagerState: async () => ({
@@ -112,6 +122,7 @@ describe('offline-capable desktop connection page', () => {
           probes: [],
         }),
         clearLegacyCache,
+        clearCache,
         getCacheManagerStatus: async () => ({
           globalAllocatedBytes: 4096,
           limitBytes: 1024 ** 3,
@@ -143,7 +154,22 @@ describe('offline-capable desktop connection page', () => {
           dom.window.document.querySelector('#clear-legacy-cache')?.hasAttribute('disabled'),
         ).toBe(false);
       });
+      dom.window.document.querySelector('#clear-cache')?.click();
+      expect(dom.window.document.querySelector('#decision-detail')?.textContent).toContain(
+        '图库原件不受影响',
+      );
+      dom.window.document.querySelector('#decision-cancel')?.click();
+      expect(clearCache).not.toHaveBeenCalled();
       dom.window.document.querySelector('#clear-legacy-cache')?.click();
+      expect(dom.window.document.querySelector('#decision-detail')?.textContent).toContain(
+        '其他账号',
+      );
+      expect(dom.window.document.querySelector('#decision-accept')?.textContent).toBe(
+        '清理旧版缓存',
+      );
+      expect(clearLegacyCache).not.toHaveBeenCalled();
+      dom.window.document.querySelector('#decision-accept')?.click();
+      expect(clearCache).not.toHaveBeenCalled();
       await vi.waitFor(() => expect(clearLegacyCache).toHaveBeenCalledTimes(1));
       await vi.waitFor(() =>
         expect(dom.window.document.querySelector('#cache-message')?.textContent).toBe(

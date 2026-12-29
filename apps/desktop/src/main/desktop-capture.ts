@@ -18,7 +18,6 @@ import {
   type DesktopCapturerSource,
   type Display,
   type IpcMainInvokeEvent,
-  type NativeImage,
   type Session,
 } from 'electron';
 import path from 'node:path';
@@ -26,7 +25,8 @@ import { mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { CAMERA_MAX_IMAGE_BYTES, CAMERA_MAX_VIDEO_DURATION_MS } from '@sekereagle/library-core';
 import { permitsCapturePermission } from '../shared/capture-permissions';
-import type { CaptureMode } from '../shared/capture-bridge';
+import { captureMacFrame } from './capture-frame';
+import type { CaptureFrame, CaptureMode } from '../shared/capture-bridge';
 import type { Region } from '../shared/capture-pixels';
 import { captureCookieFingerprint, type CaptureDelivery } from './capture-delivery';
 import { openCapturePreferences } from './capture-preferences';
@@ -65,7 +65,7 @@ type Recording = {
 type Overlay = {
   window: BrowserWindow;
   delivery: Promise<CaptureDelivery>;
-  frame?: NativeImage;
+  frame?: CaptureFrame;
   frameSize: Electron.Size;
   mode: CaptureMode;
   source: DesktopCapturerSource;
@@ -252,16 +252,16 @@ export function registerDesktopCapture(context: DesktopContext, browserSession: 
     context.assertTrustedConnectionSender(event);
     showLocalCaptures();
   });
-  const handleLocalMedia = registerCaptureWorkspace(
+  const appIcon = nativeImage.createFromPath(path.join(__dirname, 'capture-tray.png'));
+  const { handleLocalMedia, captureDrag } = registerCaptureWorkspace(
     context,
     queue,
     localAuthorization,
     () => localWindow,
+    appIcon.resize({ width: 32 }),
   );
 
-  const icon = nativeImage
-    .createFromPath(path.join(__dirname, 'capture-tray.png'))
-    .resize({ width: 18 });
+  const icon = appIcon.resize({ width: 18 });
   const tray = new Tray(icon);
   tray.setToolTip('SekerGallery');
   const preferences = openCapturePreferences(app.getPath('userData'));
@@ -584,19 +584,22 @@ export function registerDesktopCapture(context: DesktopContext, browserSession: 
       };
       const sources = await desktopCapturer.getSources({
         types: ['screen'],
-        thumbnailSize: dimensions,
+        thumbnailSize: mac ? { width: 0, height: 0 } : dimensions,
       });
       const source =
         sources.find((item) => item.display_id === String(display.id)) ??
         (sources.length === 1 ? sources[0] : undefined);
-      if (!source || source.thumbnail.isEmpty()) {
+      if (!source || (!mac && source.thumbnail.isEmpty())) {
         if (mac && systemPreferences.getMediaAccessStatus('screen') !== 'granted') {
           await showScreenPermission();
           return;
         }
         throw new Error(message('无法读取当前屏幕。', 'Could not capture this display.'));
       }
-      const frameSize = source.thumbnail.getSize();
+      const frame: CaptureFrame = mac
+        ? await captureMacFrame(display.bounds)
+        : { format: 'bgra', bytes: source.thumbnail.toBitmap(), ...source.thumbnail.getSize() };
+      const frameSize = { width: frame.width, height: frame.height };
       const window = new BrowserWindow({
         ...display.bounds,
         ...(mac ? { type: 'panel' } : {}),
@@ -620,7 +623,7 @@ export function registerDesktopCapture(context: DesktopContext, browserSession: 
       overlay = {
         window,
         delivery,
-        frame: source.thumbnail,
+        frame,
         frameSize,
         mode,
         source: { ...source, thumbnail: nativeImage.createEmpty() },
@@ -669,8 +672,7 @@ export function registerDesktopCapture(context: DesktopContext, browserSession: 
     if (!frame) throw new Error('截图背景已读取。');
     active.frame = undefined;
     return {
-      bitmap: frame.toBitmap(),
-      ...active.frameSize,
+      frame,
       recordingBufferBytes,
       mode: active.mode,
       isEnglish: english,
@@ -858,6 +860,7 @@ export function registerDesktopCapture(context: DesktopContext, browserSession: 
   return {
     ownsActivation: () => opening || overlay !== null || !!localWindow,
     handleLocalMedia,
+    captureDrag,
     offlineOrigin: localSessionBinding.offlineOrigin.bind(localSessionBinding),
     galleryLoaded: () => {
       queue.kick();

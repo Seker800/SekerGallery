@@ -10,7 +10,14 @@
     <main>
       <p class="eyebrow">SekerGallery</p>
       <h1>灵感采集设置</h1>
-      <p>在网页图片上按住 Alt 并点击右键，即可加入可靠上传队列。</p>
+      <section class="shortcut">
+        <label for="modifier">采集快捷键</label>
+        <select id="modifier" disabled></select>
+        <button type="button" class="secondary" id="detect">按住想用的键，右键点击这里</button>
+        <small id="shortcutStatus" role="status"
+          >可直接选择，也可用键盘识别。更改后自动保存。</small
+        >
+      </section>
       <form>
         <label for="connectionMode">连接模式</label>
         <select id="connectionMode">

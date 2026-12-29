@@ -70,23 +70,28 @@ export async function resolveEagleTrashTargets(
   const ids = [...new Set(assetIds)];
   if (!ids.length || ids.length !== assetIds.length)
     throw new BadRequestException('素材 ID 不能为空或重复。');
+  const where = {
+    ownerId,
+    libraryMode,
+    deletedAt: restore ? { not: null } : null,
+    purgeAfter: restore ? null : undefined,
+    ...privateVisibilityWhere(includePrivate),
+  };
+  const select = {
+    id: true,
+    mediaRevision: true,
+    rowVersion: true,
+    deletedAt: true,
+    livePhotoIdentifier: true,
+    livePhotoRole: true,
+    isPrivate: true,
+    mimeType: true,
+    lifecycleStatus: true,
+  } as const;
   const sources = await transaction.eagleAsset.findMany({
-    where: {
-      ownerId,
-      libraryMode: libraryMode,
-      id: { in: ids },
-      deletedAt: restore ? { not: null } : null,
-      purgeAfter: restore ? null : undefined,
-      ...privateVisibilityWhere(includePrivate),
-    },
-    select: {
-      id: true,
-      mediaRevision: true,
-      rowVersion: true,
-      deletedAt: true,
-      livePhotoIdentifier: true,
-      livePhotoRole: true,
-    },
+    where: { ...where, id: { in: ids } },
+    select,
+    orderBy: { id: 'asc' },
   });
   if (sources.length !== ids.length) throw new NotFoundException('一个或多个素材不存在。');
   const motions = await resolveLivePhotoMotions(
@@ -107,10 +112,16 @@ export async function resolveEagleTrashTargets(
     if (actual.size !== group.resourceIds.length || group.resourceIds.some((id) => !actual.has(id)))
       throw new ConflictException('实况照片组件已变化。');
   }
+  // The authorized projection already contains the versions and eligibility
+  // used for admission. Only a live pair can expand the original resource set.
+  if (!motions.size) return sources;
   const resourceIds = [...new Set([...ids, ...[...motions.values()].map((row) => row.assetId)])];
-  return transaction.eagleAsset.findMany({
-    where: { ownerId, libraryMode, id: { in: resourceIds } },
-    select: { id: true, mediaRevision: true, rowVersion: true, deletedAt: true },
+  const resources = await transaction.eagleAsset.findMany({
+    where: { ...where, id: { in: resourceIds } },
+    select,
     orderBy: { id: 'asc' },
   });
+  if (resources.length !== resourceIds.length)
+    throw new NotFoundException('一个或多个素材不存在。');
+  return resources;
 }

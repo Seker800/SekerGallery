@@ -27,7 +27,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM_NAME) void runner.drain();
 });
 chrome.storage.onChanged.addListener((_changes, area) => {
-  if (area === 'local') void resumeConfiguredJobs();
+  if (area === 'local' && Object.keys(_changes).some((key) => key !== 'captureModifier'))
+    void resumeConfiguredJobs();
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -52,6 +53,10 @@ async function initialize() {
 }
 
 async function handleMessage(message, sender) {
+  if (message?.type === 'shortcut:get') {
+    const { captureModifier } = await chrome.storage.local.get({ captureModifier: 'altKey' });
+    return { modifier: captureModifier };
+  }
   if (message?.type === 'capture:enqueue') return enqueue(message.payload, sender);
   if (message?.type === 'queue:summary') return queueSummary();
   if (message?.type === 'queue:retry') {

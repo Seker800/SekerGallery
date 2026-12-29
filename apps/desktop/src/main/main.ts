@@ -164,7 +164,12 @@ if (hasSingleInstanceLock)
           }),
     });
     await originalDragExporter.cleanupExpired().catch(() => undefined);
-    ctx.clearPreparedOriginalDrags = registerOriginalDragIpc(ctx, owner, originalDragExporter);
+    ctx.clearPreparedOriginalDrags = registerOriginalDragIpc(
+      ctx,
+      owner,
+      originalDragExporter,
+      capture?.captureDrag,
+    );
     registerOriginalFileExportIpc(ctx, owner, originalDragExporter);
     registerNetworkOnlineIpc(ctx, owner);
     ctx.mediaController = createMediaController(ctx, owner);

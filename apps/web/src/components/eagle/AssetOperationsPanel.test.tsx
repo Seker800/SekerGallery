@@ -1,3 +1,4 @@
+import { useLibraryTaskOperations } from './useLibraryTasks';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -47,6 +48,18 @@ function show(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  function Panels() {
+    const ops = useLibraryTaskOperations(includePrivate, scope);
+    return (
+      <>
+        <AssetOperationsPanel
+          operations={ops.operations}
+          items={ops.operations.filter((op) => op.running || op.queued || op.failed)}
+        />
+        <AssetOperationsPanel operations={ops.operations} items={ops.recent} history />
+      </>
+    );
+  }
   function Progress() {
     useAssetOperationProgress(includePrivate, true);
     return null;
@@ -54,11 +67,7 @@ function show(
   render(
     <QueryClientProvider client={client}>
       <LibraryWorkspaceProvider ownerId="owner" libraryMode="PHOTO">
-        {progressOnly ? (
-          <Progress />
-        ) : (
-          <AssetOperationsPanel scope={scope} includePrivate={includePrivate} />
-        )}
+        {progressOnly ? <Progress /> : <Panels />}
       </LibraryWorkspaceProvider>
     </QueryClientProvider>,
   );

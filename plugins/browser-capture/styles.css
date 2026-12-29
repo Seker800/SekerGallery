@@ -55,7 +55,8 @@ p {
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-form {
+form,
+.shortcut {
   display: grid;
   gap: 10px;
   margin-top: 24px;

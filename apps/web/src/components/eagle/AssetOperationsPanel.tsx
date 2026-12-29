@@ -1,28 +1,26 @@
 import { libraryLabel } from '../../lib/library-labels';
-import { operationKindPresentation } from './asset-operation-kind';
+import { noticeTitles, operationKindPresentation } from './asset-operation-kind';
 import { useAssetOperationActions } from './useAssetOperationActions';
 import type { AssetOperationSummary } from '@sekereagle/library-core';
-import type { LibraryMode } from '../../lib/library-api-scope';
+import { useLibraryWorkspace } from '../../lib/library-workspace';
+import { useQueryClient } from '@tanstack/react-query';
+import { getEagleWorkspaceCache } from './eagle-workspace-cache';
 import { t } from '../../i18n';
-import { useAssetOperationList } from './useAssetOperations';
+
 import styles from './EagleTaskCenter.module.css';
 
 export function AssetOperationsPanel({
-  includePrivate,
-  scope,
+  operations,
+  items,
+  history = false,
 }: {
-  includePrivate: boolean;
-  scope: 'ALL' | LibraryMode;
+  operations: AssetOperationSummary[];
+  items: AssetOperationSummary[];
+  history?: boolean;
 }) {
-  const queries = useAssetOperationList(includePrivate);
+  const { ownerId } = useLibraryWorkspace();
+  const client = useQueryClient();
   const action = useAssetOperationActions();
-  const operations = queries
-    .flatMap((query) => query.data ?? [])
-    .filter((operation) => scope === 'ALL' || operation.libraryMode === scope);
-  const active = operations.filter(
-    (operation) => operation.running || operation.queued || operation.failed,
-  );
-  const history = operations.filter((operation) => !active.includes(operation));
   const state = (operation: AssetOperationSummary) =>
     !operationKindPresentation(operation.kind, operation.libraryMode, operation.commandType)
       .executable
@@ -63,15 +61,31 @@ export function AssetOperationsPanel({
       operation.commandType,
       operation.targetMode,
     );
+    const notice = getEagleWorkspaceCache(client, ownerId, operation.libraryMode).operations.get(
+      operation.id,
+    )?.noticeAction;
+    const title = notice ? noticeTitles[notice]() : presentation.title;
     return (
-      <article key={operation.id} className={styles.card} data-state={operation.state}>
+      <article
+        key={operation.libraryMode + operation.id}
+        className={styles.card}
+        data-state={operation.state}
+      >
         <header>
           <div className={styles.identity}>
-            <h3>{presentation.title}</h3>
+            <h3>{title}</h3>
             <span className={styles.badge}>{libraryLabel(operation.libraryMode)}</span>
           </div>
           <strong className={styles.state}>{state(operation)}</strong>
         </header>
+        {operation.total > 1 && (operation.running > 0 || operation.queued > 0) && (
+          <progress
+            aria-label={title}
+            className={styles.bar}
+            value={operation.completed + operation.failed + operation.cancelled}
+            max={operation.total}
+          />
+        )}
         <div className={styles.cardBody}>
           <div className={styles.progress}>
             {operation.total > 1 && (
@@ -93,7 +107,9 @@ export function AssetOperationsPanel({
           </div>
           <div className={styles.actions}>
             {presentation.compensation === 'RESTORE' &&
-              !operations.some((row) => row.undoOf === operation.id) &&
+              !operations.some(
+                (row) => row.libraryMode === operation.libraryMode && row.undoOf === operation.id,
+              ) &&
               (operation.completed > (operation.skipped ?? 0) ||
                 operation.queued > 0 ||
                 operation.running > 0) && (
@@ -138,22 +154,19 @@ export function AssetOperationsPanel({
       </article>
     );
   }
-  if (!operations.length && !queries.some((query) => query.error)) return null;
+  if (!items.length && !action.error) return null;
   return (
-    <section className={styles.section} aria-label={t('操作队列')}>
-      <header className={styles.sectionHeader}>
-        <h2>{t('操作队列')}</h2>
-      </header>
-      {queries.some((query) => query.error) && <p role="alert">{t('暂时无法读取操作队列。')}</p>}
+    <section className={styles.section} aria-label={history ? t('操作记录') : t('操作队列')}>
       {action.error && <p role="alert">{t('操作失败，请重试。')}</p>}
-      <div className={styles.groups}>{active.map(card)}</div>
-      {history.length > 0 && (
+      {history ? (
         <details className={styles.operationHistory}>
           <summary>
-            {t('操作记录')} · {history.length}
+            {t('操作记录')} · {items.length}
           </summary>
-          <div className={styles.groups}>{history.map(card)}</div>
+          <div className={styles.groups}>{items.map(card)}</div>
         </details>
+      ) : (
+        <div className={styles.groups}>{items.map(card)}</div>
       )}
     </section>
   );

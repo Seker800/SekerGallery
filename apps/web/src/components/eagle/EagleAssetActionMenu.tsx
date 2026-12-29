@@ -1,4 +1,5 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { type CSSProperties, type ReactNode } from 'react';
+import { useLibraryMenu } from '../library/useLibraryMenu';
 import { createPortal } from 'react-dom';
 import { t } from '../../i18n';
 import styles from './EagleAssetActionMenu.module.css';
@@ -15,14 +16,7 @@ export function EagleAssetActionMenu({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement;
-    menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
-    return () => {
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-    };
-  }, []);
+  const menu = useLibraryMenu(true, onClose);
   return createPortal(
     <>
       <button
@@ -37,38 +31,11 @@ export function EagleAssetActionMenu({
         }}
       />
       <div
-        ref={menu}
+        {...menu}
         className={styles.menu}
         role="menu"
         aria-label={t('素材操作')}
         style={{ '--menu-x': `${position.x}px`, '--menu-y': `${position.y}px` } as CSSProperties}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            onClose();
-            return;
-          }
-          if (event.key === 'Tab') {
-            onClose();
-            return;
-          }
-          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-          const items = Array.from(
-            event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
-          );
-          if (!items.length) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const current = items.indexOf(document.activeElement as HTMLElement);
-          const next =
-            event.key === 'Home'
-              ? 0
-              : event.key === 'End'
-                ? items.length - 1
-                : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-          items[next]?.focus();
-        }}
       >
         <div className={styles.title}>{t('已选择 {{value1}} 项', { value1: count })}</div>
         {children}

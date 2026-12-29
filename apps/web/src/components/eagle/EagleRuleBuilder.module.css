@@ -237,36 +237,6 @@
   background: transparent;
 }
 
-.tagOptions {
-  max-height: 300px;
-  margin-top: 7px;
-  overflow: auto;
-}
-
-.tagOptions label {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 0 7px;
-  border-radius: var(--ui-radius-control);
-}
-
-.tagOptions label:hover {
-  background: #2b3036;
-}
-
-.tagOptions input {
-  width: 15px;
-  min-height: 15px;
-}
-
-.tagOptions small,
-.tagOptions p {
-  color: #858d97;
-}
-
 @media (max-width: 820px) {
   .rule {
     grid-template-columns: 1fr 1fr auto;

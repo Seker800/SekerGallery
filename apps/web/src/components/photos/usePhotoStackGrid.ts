@@ -25,7 +25,7 @@ export function usePhotoStackPreference() {
 export function usePhotoStackGrid(
   workspaceCache: ReturnType<typeof getEagleWorkspaceCache>,
   pages: readonly NormalizedEagleAssetPage[] | undefined,
-  { operationRevision, assetStoreRevision }: ReturnType<typeof useLibraryGridAssets>,
+  { visibilityRevision, assetStoreRevision }: ReturnType<typeof useLibraryGridAssets>,
 ) {
   const assetStore = workspaceCache.store;
   const photoStacks = useMemo(() => {
@@ -40,7 +40,7 @@ export function usePhotoStackGrid(
         : assetStore.getMany(assetIds)[0];
       return cover ? [{ ...stack, assetIds, cover }] : [];
     });
-  }, [pages, workspaceCache, assetStore, operationRevision, assetStoreRevision]);
+  }, [pages, workspaceCache, assetStore, visibilityRevision, assetStoreRevision]);
   const photoStacksByCover = useMemo(
     () => new Map(photoStacks.map((stack) => [stack.cover.id, stack])),
     [photoStacks],

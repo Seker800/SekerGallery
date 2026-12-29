@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { app, dialog, ipcMain, type BrowserWindow } from 'electron';
-import { copyFile, link, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { dialog, ipcMain, type BrowserWindow, type NativeImage } from 'electron';
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { AuthenticatedIdentity } from './authenticated-owner';
 import { captureMediaResponse } from './capture-media-response';
@@ -8,9 +8,22 @@ import type { CaptureQueue } from './capture-queue';
 import type { CaptureCredentials } from './capture-upload';
 import type { DesktopContext } from './desktop-context';
 import { isAllowedAppNavigation, isAllowedMediaOrigin } from './navigation-policy';
-import { ORIGINAL_DRAG_EXPORT_TTL_MS } from './original-drag-export';
+import {
+  ORIGINAL_DRAG_EXPORT_TTL_MS,
+  stageCaptureFile,
+  type LocalDragOriginal,
+} from './original-drag-export';
 
 type LocalIdentity = AuthenticatedIdentity | CaptureCredentials;
+
+export interface CaptureDragAccess {
+  icon: NativeImage;
+  identity(): Promise<AuthenticatedIdentity | null>;
+  originals(
+    identity: AuthenticatedIdentity,
+    assetIds: readonly string[],
+  ): Promise<Map<string, LocalDragOriginal>>;
+}
 
 function expireDragFolder(folder: string, delay: number) {
   const cleanup = () => rm(folder, { recursive: true, force: true }).catch(() => undefined);
@@ -33,6 +46,7 @@ export function registerCaptureWorkspace(
   queue: CaptureQueue,
   authorize: () => Promise<LocalIdentity | null>,
   localWindow: () => BrowserWindow | null,
+  icon: NativeImage,
 ) {
   void cleanInterruptedDrags(queue.directory).catch(() => undefined);
   const localMediaToken = randomUUID();
@@ -110,13 +124,9 @@ export function registerCaptureWorkspace(
       const cleanup = () => rm(folder, { recursive: true, force: true }).catch(() => undefined);
       try {
         const filename = path.join(folder, source.name);
-        await link(source.filename, filename).catch(async (error: NodeJS.ErrnoException) => {
-          if (!['EPERM', 'ENOSYS', 'ENOTSUP', 'EXDEV'].includes(error.code ?? '')) throw error;
-          await copyFile(source.filename, filename);
-        });
-        const icon = await app.getFileIcon(filename);
+        await stageCaptureFile(source.filename, filename);
         const current = await authorizeSender(event);
-        if (await queue.localSource(current, id, standalone)) {
+        if (source.canStillRead(current)) {
           event.sender.startDrag({ file: filename, icon });
           expireDragFolder(folder, ORIGINAL_DRAG_EXPORT_TTL_MS);
           return;
@@ -128,7 +138,7 @@ export function registerCaptureWorkspace(
     })().catch(() => undefined);
   });
 
-  return async (request: Request) => {
+  const handleLocalMedia = async (request: Request) => {
     const server = ctx.serverUrl;
     const remote = ctx.mainWindow?.webContents.getURL();
     const origin = request.headers.get('origin');
@@ -152,4 +162,36 @@ export function registerCaptureWorkspace(
       ? captureMediaResponse(request, source)
       : new Response(null, { status: 404 });
   };
+
+  const captureDrag: CaptureDragAccess = {
+    icon,
+    async identity() {
+      const auth = await authorize();
+      return auth && 'identity' in auth ? auth.identity : auth;
+    },
+    async originals(identity, assetIds) {
+      const sources = await queue.publishedSources(identity, assetIds);
+      const originals = new Map<string, LocalDragOriginal>();
+      for (const [assetId, source] of sources) {
+        const current = () => ctx.librarySnapshot?.captureOriginal(identity, assetId);
+        const proof = current();
+        if (!proof || proof.mimeType !== source.mimeType) continue;
+        originals.set(assetId, {
+          filename: source.filename,
+          name: source.name,
+          byteSize: proof.byteSize,
+          isCurrent: () => {
+            const latest = current();
+            return (
+              latest?.mimeType === proof.mimeType &&
+              latest.byteSize === proof.byteSize &&
+              source.isCurrent()
+            );
+          },
+        });
+      }
+      return originals;
+    },
+  };
+  return { handleLocalMedia, captureDrag };
 }

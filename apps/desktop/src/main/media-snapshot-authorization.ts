@@ -7,6 +7,7 @@ type Rendition = { kind: string; bytes: number; contentType: string };
 type Projection = {
   sequence: number;
   renditions: Map<string, Rendition>;
+  capture?: { mimeType: 'image/png' | 'video/mp4'; byteSize: number };
   mediaRevision?: number;
   pyramid?: { id: string; revision?: number };
 };
@@ -44,15 +45,25 @@ export class MediaSnapshotAuthorization {
   }
 
   reset(): void {
+    this.invalidateProjections();
+    this.changes = null;
+  }
+
+  /** Fence earlier reads before a page write. The revision baseline grants no access
+   * and lets the next unchanged poll keep lists fetched after this invalidation. */
+  invalidateProjections(): void {
     this.generation++;
     this.assets.clear();
-    this.changes = null;
   }
 
   invalidateAsset(assetId: string): void {
     // Fence all in-flight reads; otherwise an older list could re-grant the asset.
     this.generation++;
     for (const key of this.assets.keys()) if (key.endsWith(`\n${assetId}`)) this.assets.delete(key);
+  }
+
+  captureOriginal(identity: AuthenticatedIdentity, assetId: string) {
+    return this.assets.get(this.key(identity, 'TEMPORARY', assetId))?.capture;
   }
 
   /** A projection for this exact asset exists but does not authorize the cached file:
@@ -152,10 +163,7 @@ export class MediaSnapshotAuthorization {
       }
     }
     const next = JSON.stringify(revisions);
-    if (next !== this.changes) {
-      this.generation++;
-      this.assets.clear();
-    }
+    if (next !== this.changes) this.invalidateProjections();
     this.changes = next;
   }
 
@@ -262,6 +270,15 @@ export class MediaSnapshotAuthorization {
       this.assets.set(key, {
         sequence,
         renditions,
+        ...(eligible &&
+        mode === 'TEMPORARY' &&
+        mediaRevision === 1 &&
+        (asset.mimeType === 'image/png' || asset.mimeType === 'video/mp4') &&
+        typeof asset.byteSize === 'number' &&
+        Number.isSafeInteger(asset.byteSize) &&
+        asset.byteSize > 0
+          ? { capture: { mimeType: asset.mimeType, byteSize: asset.byteSize } }
+          : {}),
         ...(mediaRevision !== undefined ? { mediaRevision } : {}),
         ...(pyramid ? { pyramid } : {}),
       });

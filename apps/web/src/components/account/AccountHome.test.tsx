@@ -17,10 +17,6 @@ describe('AccountHome', () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    vi.stubGlobal(
-      'confirm',
-      vi.fn(() => true),
-    );
     delete (globalThis as { sekerDesktop?: unknown }).sekerDesktop;
   });
 
@@ -256,7 +252,17 @@ describe('AccountHome', () => {
     ).toBeInTheDocument();
     expect(selectSpy).toHaveBeenCalledOnce();
 
-    fireEvent.click(screen.getByRole('button', { name: '撤销令牌 工作室 Mac' }));
+    const revoke = screen.getByRole('button', { name: '撤销令牌 工作室 Mac' });
+    fireEvent.click(revoke);
+    const decision = screen.getByRole('alertdialog', { name: '撤销访问令牌' });
+    expect(decision).toHaveTextContent('工作室 Mac');
+    fireEvent.click(within(decision).getByRole('button', { name: '取消' }));
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/tokens/token-1',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+    fireEvent.click(revoke);
+    fireEvent.click(screen.getByRole('button', { name: '撤销访问令牌' }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/tokens/token-1',

@@ -39,6 +39,8 @@ const ownerId = randomUUID(),
   otherOwner = randomUUID();
 const ids = {
   tag: randomUUID(),
+  favorite: randomUUID(),
+  legacyFavorite: randomUUID(),
   second: randomUUID(),
   person: randomUUID(),
   folder: randomUUID(),
@@ -88,6 +90,25 @@ before(async () => {
       name: i ? 'Other' : 'needle',
       normalizedName: i ? 'other' : 'needle',
     })),
+  });
+  await db.eagleManualTag.createMany({
+    data: [
+      {
+        id: ids.favorite,
+        ownerId,
+        libraryMode: 'PHOTO',
+        name: 'Favorite',
+        normalizedName: 'favorite',
+        systemKey: 'FAVORITE',
+      },
+      {
+        id: ids.legacyFavorite,
+        ownerId,
+        libraryMode: 'PHOTO',
+        name: '收藏',
+        normalizedName: '收藏',
+      },
+    ],
   });
   await db.eagleSmartFolder.create({
     data: {
@@ -204,6 +225,15 @@ before(async () => {
       if (i % 3 === 0)
         await db.eagleAssetManualTag.create({
           data: { ownerId, libraryMode, assetId: id, tagId: ids.tag },
+        });
+      if (i === 1 || i === 2)
+        await db.eagleAssetManualTag.create({
+          data: {
+            ownerId,
+            libraryMode,
+            assetId: id,
+            tagId: i === 1 ? ids.favorite : ids.legacyFavorite,
+          },
         });
       if (i % 7 === 0)
         await db.eagleAssetManualTag.create({
@@ -378,6 +408,10 @@ const cases = {
     ['EQUALS', 'WITHOUT'],
   ],
   PERSON: [['EQUALS', 'PERSON']],
+  FAVORITE: [
+    ['EQUALS', 'FAVORITED'],
+    ['EQUALS', 'UNFAVORITED'],
+  ],
   MANUAL_TAGS: [
     ['ANY_OF', 'TAGS'],
     ['ALL_OF', 'TAGS'],
@@ -430,7 +464,7 @@ test('every ordinary shared filter field/operator preserves Prisma membership, n
     { OR: [{ rating: null }, { width: { gt: 1200 } }] },
   ])
     await parity({ ownerId, libraryMode: 'PHOTO', ...special });
-  assert.equal(comparisons, 132);
+  assert.equal(comparisons, 136);
 });
 test('semantic folder readiness and nested owner/mode relations stay inside the same scoped SQL', async () => {
   const membership = smartFolderMatchWhere({ ownerId, libraryMode: 'PHOTO' }, ids.folder);

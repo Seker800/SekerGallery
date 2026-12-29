@@ -14,7 +14,11 @@ import {
   type EagleVectorTag,
 } from '../../lib/eagle-vector-api';
 import { EagleBatchTagPicker } from './EagleBatchTagPicker';
-import { normalizeEagleTagSearchText, searchAndSortEagleTags } from './eagle-tag-index';
+import {
+  normalizeEagleTagSearchText,
+  indexLibraryTags,
+  searchLibraryTags,
+} from './eagle-tag-index';
 import { applyEagleSelection, type EagleSelectionGesture } from './eagle-selection';
 import { EagleImageViewer, preloadEagleImageViewer } from './EagleImageViewer';
 import { useImagePreviewState } from '../media/image-preview/useImagePreviewState';
@@ -229,13 +233,16 @@ export function EagleVectorWorkspace({
     () => orderedSuggestions.map((suggestion) => suggestion.id),
     [orderedSuggestions],
   );
-  const availableTags = useMemo(() => {
+  const indexedTags = useMemo(() => {
     const enabledIds = new Set(tags.map((tag) => tag.id));
-    return searchAndSortEagleTags(
+    return indexLibraryTags(
       manualTags.filter((tag) => tag.assetCount > 0 && !enabledIds.has(tag.id)),
-      search,
     );
-  }, [manualTags, search, tags]);
+  }, [manualTags, tags]);
+  const availableTags = useMemo(
+    () => searchLibraryTags(indexedTags, search),
+    [indexedTags, search],
+  );
   const visibleManagedTags = useMemo(() => {
     const query = normalizeEagleTagSearchText(managedTagSearch);
     if (!query) return tags;

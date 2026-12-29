@@ -312,3 +312,30 @@ it('operation admission and legacy sending outlive the admission transaction wit
     150_000, 150_000, 30_000, 150_000, 150_000, 30_000,
   ]);
 });
+
+it('keeps concurrent desktop lists valid for read-only POSTs but still fences every write and unknown route', async () => {
+  const resetMediaSnapshot = vi.fn(async () => undefined);
+  vi.stubGlobal('sekerDesktop', { resetMediaSnapshot });
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ ok: true }));
+  try {
+    for (const path of [
+      '/api/photos/assets/filter-count',
+      '/api/eagle/asset-updates',
+      '/api/works/uploads/status-batch',
+    ])
+      await request(path, { method: 'POST', body: '{}' });
+    expect(resetMediaSnapshot).not.toHaveBeenCalled();
+    for (const path of [
+      '/api/photos/assets/filter-count/delete',
+      '/api/temporary/assets/batch/trash',
+      '/api/photos/uploads/complete',
+      '/api/auth/logout-test',
+    ])
+      await request(path, { method: 'POST', body: '{}' });
+    await request('/api/photos/assets/filter-count', { method: 'DELETE' });
+    expect(resetMediaSnapshot).toHaveBeenCalledTimes(5);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});

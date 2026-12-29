@@ -1,3 +1,4 @@
+import { libraryLabel } from '../../lib/library-labels';
 import { useState, type ReactNode } from 'react';
 import {
   resolveTaskPresentation,
@@ -26,18 +27,22 @@ const keyFor = (item: TaskQueueItem) => `${item.mode}:${item.group.id}`;
 export function TaskQueueBrowser({
   items,
   history = false,
+  initialItem,
   renderDetails,
 }: {
   items: TaskQueueItem[];
   history?: boolean;
+  initialItem?: TaskQueueItem;
   renderDetails: (item: TaskQueueItem) => ReactNode;
 }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ALL');
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialItem ? keyFor(initialItem) : null);
   const visible = items.filter((item) => {
     const labels = [
       taskFamilyLabels(item.group.id)[0],
+      libraryLabel(item.mode),
+      item.group.id === 'EMBEDDING' ? t('2B 向量搜图') : '',
       ...item.group.steps.map((step) => taskStepLabel(step.id)),
     ]
       .join(' ')
@@ -58,20 +63,22 @@ export function TaskQueueBrowser({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <select
-          aria-label={t('筛选任务')}
-          value={status}
-          onChange={(event) => setStatus(event.target.value)}
-        >
-          <option value="ALL">{t('所有状态')}</option>
-          <option value="RUNNING">{t('运行中')}</option>
-          <option value="QUEUED">{t('排队ing')}</option>
-          <option value="WAITING">{t('等待执行')}</option>
-          <option value="STOPPED">{t('已停止')}</option>
-          <option value="UNSCANNED">{t('尚未扫描')}</option>
-          <option value="EMPTY">{t('暂无可扫描照片')}</option>
-          <option value="COMPLETED">{t('已完成')}</option>
-        </select>
+        {!history && (
+          <select
+            aria-label={t('筛选任务')}
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+          >
+            <option value="ALL">{t('所有状态')}</option>
+            <option value="RUNNING">{t('运行中')}</option>
+            <option value="QUEUED">{t('等待执行')}</option>
+            <option value="WAITING">{t('等待条件')}</option>
+            <option value="STOPPED">{t('已暂停或停止')}</option>
+            <option value="UNSCANNED">{t('尚未扫描')}</option>
+            <option value="EMPTY">{t('暂无可扫描照片')}</option>
+            <option value="COMPLETED">{t('已完成')}</option>
+          </select>
+        )}
       </div>
       <div className={styles.workspace}>
         <div className={styles.list}>
@@ -84,12 +91,12 @@ export function TaskQueueBrowser({
                   <th>{t('已完成')}</th>
                 ) : (
                   <>
-                    <th>{t('排队')}</th>
+                    <th>{t('待处理')}</th>
                     <th>{t('执行')}</th>
                     <th>{t('失败')}</th>
                   </>
                 )}
-                <th>{t('等待原因')}</th>
+                {!history && <th>{t('等待原因')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -100,6 +107,7 @@ export function TaskQueueBrowser({
                 return (
                   <tr
                     key={keyFor(item)}
+                    onClick={() => setSelected(keyFor(item))}
                     aria-selected={current && keyFor(current) === keyFor(item)}
                     data-state={taskStatus(group, schedule, embedding)}
                   >
@@ -107,12 +115,9 @@ export function TaskQueueBrowser({
                       <button
                         type="button"
                         aria-pressed={current && keyFor(current) === keyFor(item)}
-                        onClick={() => setSelected(keyFor(item))}
                       >
                         <strong>{taskFamilyLabels(group.id)[0]}</strong>
-                        <span className={styles.mode}>
-                          {mode === 'PHOTO' ? t('照片') : t('素材')}
-                        </span>
+                        <span className={styles.mode}>{libraryLabel(mode)}</span>
                         {(group.unscanned ?? 0) > 0 && (
                           <small>{t('未扫描 {{count}} 张', { count: group.unscanned })}</small>
                         )}
@@ -140,7 +145,19 @@ export function TaskQueueBrowser({
                         </td>
                       </>
                     )}
-                    <td className={styles.reason}>{reason ? taskWaitLabel(reason) : '—'}</td>
+                    {!history && (
+                      <td className={styles.reason}>
+                        {reason === 'SCHEDULE' && schedule.mode === 'NIGHT'
+                          ? schedule.nightStart + ' ' + t('北京时间')
+                          : reason === 'PAUSED' && schedule.mode === 'MANUAL'
+                            ? t('图库已暂停')
+                            : reason &&
+                                taskWaitLabel(reason) !==
+                                  taskStatusLabel(group, schedule, embedding)
+                              ? taskWaitLabel(reason)
+                              : '—'}
+                      </td>
+                    )}
                   </tr>
                 );
               })}

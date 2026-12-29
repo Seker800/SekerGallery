@@ -55,3 +55,17 @@ describe('workspace selection ownership', () => {
     expect(result.current.selectedAssetIds).toEqual([]);
   });
 });
+
+it('keeps unresolved page members until they have been observed, then prunes removed ones', () => {
+  const { result } = renderHook(() => useEagleSelectionController());
+  act(() => result.current.selectAll(['a', 'b', 'c'], new Set(['a'])));
+  act(() => result.current.reconcile(new Set(['a', 'b'])));
+  expect(result.current.selectedAssetIds).toEqual(['a', 'b', 'c']);
+  act(() => result.current.reconcile(new Set(['a'])));
+  expect(result.current.selectedAssetIds).toEqual(['a', 'c']);
+  act(() => result.current.select(['a'], 'a', 'toggle'));
+  expect(result.current.selectedAssetIds).toEqual(['c']);
+  act(() => result.current.reconcile(new Set(['a', 'c'])));
+  act(() => result.current.reconcile(new Set(['a'])));
+  expect(result.current.selectedAssetIds).toEqual([]);
+});

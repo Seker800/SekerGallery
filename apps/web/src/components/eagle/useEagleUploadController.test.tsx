@@ -248,7 +248,7 @@ it('starts hashing every imported file before an upload slot frees', async () =>
   dedupeCheck.mockImplementation(async () => ({ sha256: 'a'.repeat(64), exists: false }));
 });
 
-it('remounting a mode subscribes to its original upload queue', async () => {
+it('remounting a mode reuses its queue and immediately fills spare transfer slots', async () => {
   material.mockReset();
   let release!: () => void;
   const gate = new Promise<void>((done) => {
@@ -276,7 +276,7 @@ it('remounting a mode subscribes to its original upload queue', async () => {
   await act(async () => {
     next = second.result.current.importFiles([new File(['c'], 'c')]);
   });
-  expect(material).toHaveBeenCalledTimes(2);
+  expect(material).toHaveBeenCalledTimes(3);
   await act(async () => {
     release();
     await pending;

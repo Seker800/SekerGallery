@@ -439,3 +439,49 @@ test('video delegation is explicit, mode guarded and invalidates the cached clai
   await local({ where: { lane: 'BACKGROUND' }, take: 50 } as ClaimFindManyInput);
   assert.match(queries.at(-1)!, /NOT \(\(a\."mimeType" LIKE 'video\/%'/);
 });
+
+test('the next due time releases negative hints while positive hints still need fresh checks', async (context) => {
+  let now = 100;
+  context.mock.method(Date, 'now', () => now);
+  let discoveries = 0;
+  const selector = createScheduledMediaSelector(
+    {
+      $queryRaw: async (q: { text: string }) => {
+        if (!q.text.includes('job.id IN')) discoveries++;
+        return now >= 2000 ? [{ id: 'due' }] : [];
+      },
+    } as never,
+    () => false,
+    'LOCAL',
+  );
+  const input = { where: { lane: 'INTERACTIVE' }, take: 50 } as ClaimFindManyInput;
+  assert.deepEqual(await selector(input), []);
+  selector.expireEmptyAt(new Date(2000));
+  now = 1900;
+  assert.deepEqual(await selector(input), []);
+  assert.equal(discoveries, 1);
+  now = 2000;
+  assert.deepEqual(await selector(input), [{ id: 'due' }]);
+  assert.equal(discoveries, 2);
+});
+
+test('parallel slots share live checks only while in flight and revalidate on the next claim', async () => {
+  let queries = 0;
+  const select = createScheduledMediaSelector(
+    {
+      $queryRaw: async () => {
+        queries++;
+        return [{ id: '1' }, { id: '2' }];
+      },
+    } as never,
+    () => false,
+    'LOCAL',
+  );
+  const request = { where: { lane: 'INTERACTIVE' }, take: 50 } as ClaimFindManyInput;
+  const result = await Promise.all([select(request), select(request), select(request)]);
+  assert.equal(queries, 2, 'one discovery and one eligibility check');
+  assert.ok(result.every((rows) => rows.length === 2));
+  select.invalidate();
+  await select(request);
+  assert.equal(queries, 4);
+});

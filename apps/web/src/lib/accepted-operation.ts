@@ -3,7 +3,6 @@ import type { AssetOperationSummary } from '@sekereagle/library-core';
 import type { QueryClient } from '@tanstack/react-query';
 import type { LibraryMode } from './library-api-scope';
 import { getEagleWorkspaceCache } from '../components/eagle/eagle-workspace-cache';
-import { createEagleQueryKeys } from '../components/eagle/eagle-query-keys';
 
 export type OperationResponse<T> = T | AssetOperationSummary;
 export function isAcceptedOperation(value: unknown): value is AssetOperationSummary {
@@ -32,10 +31,9 @@ export function observeAcceptedOperation(
 ): value is AssetOperationSummary {
   if (!isAcceptedOperation(value) || value.libraryMode !== mode) return false;
   const cache = getEagleWorkspaceCache(client, ownerId, mode);
-  const current = cache.operations.entries.find((entry) => entry.id === value.id);
+  const current = cache.operations.get(value.id);
   if (current?.summary && JSON.stringify(current.summary) === JSON.stringify(value)) return true;
   cache.beginOperation(value.id, value.kind, []);
-  cache.operations.observe(value);
-  void client.invalidateQueries({ queryKey: createEagleQueryKeys(ownerId, mode).operations });
+  cache.observeAccepted(value);
   return true;
 }

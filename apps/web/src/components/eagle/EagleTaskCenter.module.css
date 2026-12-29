@@ -298,3 +298,210 @@
   font-size: 12px;
   color: var(--ui-muted);
 }
+.nav,
+.nav button,
+.legend,
+.subhead,
+.live,
+.live > div,
+.scheduleRow,
+.center button.attention,
+.center button.more,
+.idle,
+.center .header button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nav {
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--ui-line);
+  margin-bottom: 18px;
+  padding-bottom: 10px;
+}
+.nav button,
+.live button,
+.center .header button {
+  background: transparent;
+  border-color: transparent;
+}
+.center button:hover:not(:disabled) {
+  background: var(--ui-hover);
+}
+.nav button[aria-pressed='true'] {
+  background: var(--ui-selected);
+  color: var(--ui-accent-text, var(--ui-text));
+  font-weight: 600;
+}
+.nav b {
+  font-size: 12px;
+  color: var(--ui-warning);
+  font-variant-numeric: tabular-nums;
+}
+.center .header button {
+  margin-left: auto;
+}
+.current {
+  display: grid;
+  gap: 10px;
+  max-width: 920px;
+  margin: 0 auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.legend,
+.subhead,
+.live,
+.scheduleRow {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.legend,
+.live,
+.idle,
+.scheduleRow {
+  font-size: 13px;
+  color: var(--ui-secondary, var(--ui-muted));
+}
+.legend {
+  margin-bottom: 12px;
+}
+.live,
+.scheduleRow {
+  padding: 12px 14px;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-line);
+  border-radius: 7px;
+}
+.live > div {
+  flex-wrap: wrap;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.live h3,
+.scheduleRow strong {
+  color: var(--ui-text);
+}
+.live button {
+  display: flex;
+  padding: 4px;
+}
+.live[data-state='RUNNING'] strong,
+.trigger i {
+  color: var(--ui-accent);
+}
+.idle {
+  justify-content: center;
+  padding: 30px 8px;
+  gap: 12px;
+}
+.idle h2 {
+  font-weight: 500;
+}
+.center .attention {
+  background: var(--ui-panel);
+  text-align: left;
+  padding: 12px 14px;
+  color: var(--ui-warning);
+}
+.attention svg:last-child {
+  margin-left: auto;
+}
+.subhead {
+  margin-top: 10px;
+}
+.subhead button {
+  background: transparent;
+}
+.bar {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--ui-accent);
+  margin-top: 8px;
+}
+.trigger {
+  position: relative;
+}
+.trigger i {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  width: min(428px, calc(100vw - 24px));
+  max-height: min(72vh, 620px);
+  border-radius: 10px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  box-shadow: 0 12px 38px #0004;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.popover::backdrop {
+  background: transparent;
+}
+.popover button.close {
+  position: absolute;
+  right: 10px;
+  top: 12px;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--ui-text);
+  background: transparent;
+  padding: 7px;
+}
+.popover button.close:hover {
+  background: var(--ui-hover);
+}
+.center[data-compact='true'] {
+  padding: 12px 14px;
+  overflow: visible;
+}
+.popover .header {
+  padding-right: 34px;
+  margin-bottom: 8px;
+}
+.popover .idle {
+  padding: 12px 0;
+}
+.popover .live {
+  padding: 10px 0;
+  border: none;
+  border-bottom: 1px solid var(--ui-line);
+  border-radius: 0;
+}
+.popover .live > div {
+  gap: 6px;
+  font-size: 12px;
+}
+.center .more {
+  justify-content: center;
+}
+.paused summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+.paused summary:hover {
+  color: var(--ui-text);
+}
+.paused .scheduleRow {
+  margin-bottom: 6px;
+}
+.scheduleRow strong {
+  margin-right: auto;
+}

@@ -11,6 +11,7 @@ interface MatchingSelectionOptions {
   assetFilters: EagleAssetFilters;
   libraryView: EagleLibraryView;
   quickFilters: EagleQuickFilterState;
+  scope?: string;
   assetsById: ReadonlyMap<string, EagleAssetListItem>;
   selectedAsset: (Pick<EagleAssetVersion, 'rowVersion'> & { id: string }) | null;
 }
@@ -21,6 +22,7 @@ export function useLibraryMatchingSelection({
   assetFilters,
   libraryView,
   quickFilters,
+  scope,
   assetsById,
   selectedAsset,
 }: MatchingSelectionOptions) {
@@ -33,7 +35,22 @@ export function useLibraryMatchingSelection({
   const [resolvingSelection, setResolvingSelection] = useState<{ count: number } | null>(null);
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const resolveSelectionAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => resolveSelectionAbort.current?.abort(), []);
+  // A new explicit selection, navigation or privacy change supersedes the in-flight intent.
+  useEffect(() => {
+    setSelectionError(null);
+    setResolvingSelection(null);
+    return () => {
+      resolveSelectionAbort.current?.abort();
+      resolveSelectionAbort.current = null;
+    };
+  }, [
+    assetFilters.smartFolderId,
+    assetFilters.search,
+    libraryView,
+    quickFilters,
+    scope,
+    selectedAssetIds,
+  ]);
   useEffect(() => {
     setSelectionVersions((current) => {
       if (!current.size) return current;
@@ -45,12 +62,11 @@ export function useLibraryMatchingSelection({
       return next.size === current.size ? current : next;
     });
   }, [selectedAssetIds]);
-  useEffect(() => {
-    resolveSelectionAbort.current?.abort();
-  }, [assetFilters.smartFolderId, assetFilters.search, libraryView, quickFilters]);
   const resolveAllMatching = async () => {
-    if (resolvingSelection) {
-      resolveSelectionAbort.current?.abort();
+    if (resolveSelectionAbort.current) {
+      resolveSelectionAbort.current.abort();
+      resolveSelectionAbort.current = null;
+      setResolvingSelection(null);
       return;
     }
     const controller = new AbortController();
@@ -71,29 +87,31 @@ export function useLibraryMatchingSelection({
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
       setSelectionVersions(versions);
-      selectAllAssets([...versions.keys()]);
+      selectAllAssets([...versions.keys()], assetsById);
     } catch (error) {
       if (!controller.signal.aborted)
         setSelectionError(
           error instanceof Error ? error.message : t('选择全部匹配项失败，请重试。'),
         );
     } finally {
-      if (resolveSelectionAbort.current === controller) resolveSelectionAbort.current = null;
-      setResolvingSelection(null);
+      if (resolveSelectionAbort.current === controller) {
+        resolveSelectionAbort.current = null;
+        setResolvingSelection(null);
+      }
     }
   };
-  const selectedAssetVersions: EagleAssetVersion[] = useMemo(
-    () =>
-      selectedAssetIds.flatMap((assetId) => {
-        const listVersion = assetsById.get(assetId)?.rowVersion;
-        const detailVersion = assetId === selectedAsset?.id ? selectedAsset.rowVersion : undefined;
-        const versions = [selectionVersions.get(assetId), listVersion, detailVersion].filter(
-          (version): version is number => version !== undefined,
-        );
-        return versions.length ? [{ assetId, rowVersion: Math.max(...versions) }] : [];
-      }),
-    [selectedAssetIds, assetsById, selectedAsset, selectionVersions],
-  );
+  const selectedAssetVersions = useMemo(() => {
+    const versions: EagleAssetVersion[] = [];
+    for (const assetId of selectedAssetIds) {
+      const rowVersion = Math.max(
+        selectionVersions.get(assetId) ?? -1,
+        assetsById.get(assetId)?.rowVersion ?? -1,
+        assetId === selectedAsset?.id ? selectedAsset.rowVersion : -1,
+      );
+      if (rowVersion >= 0) versions.push({ assetId, rowVersion });
+    }
+    return versions;
+  }, [selectedAssetIds, assetsById, selectedAsset, selectionVersions]);
   return {
     resolveAllMatching,
     resolvingSelection,

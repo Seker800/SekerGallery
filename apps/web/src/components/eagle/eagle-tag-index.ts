@@ -46,11 +46,11 @@ export function createEagleTagIndex(source: EagleTagIndexSource): EagleTagIndex 
     sortKey: fullPinyin || compactName,
   };
 }
-export function eagleTagMatchesQuery(index: EagleTagIndex, query: string): boolean {
-  return getEagleTagMatchRank(index, query) !== null;
-}
-function getEagleTagMatchRank(index: EagleTagIndex, query: string): number | null {
+export function createLibraryTagMatcher(query: string) {
   const normalizedQuery = normalizeEagleTagSearchText(query).replace(/\s+/g, '');
+  return (index: EagleTagIndex) => getEagleTagMatchRank(index, normalizedQuery);
+}
+function getEagleTagMatchRank(index: EagleTagIndex, normalizedQuery: string): number | null {
   if (!normalizedQuery) return 0;
   if (index.compactName === normalizedQuery) return 0;
   if (index.compactName.startsWith(normalizedQuery)) return 1;
@@ -70,36 +70,34 @@ function getEagleTagMatchRank(index: EagleTagIndex, query: string): number | nul
   }
   return null;
 }
-export function searchAndSortEagleTags<T extends EagleTagSearchSource>(
-  tags: T[],
-  query: string,
-  selectedTagIds: string[] = [],
-): Array<{
-  tag: T;
-  index: EagleTagIndex;
-}> {
-  const selectedIds = new Set(selectedTagIds);
+/** Build the stable order once. A query only partitions it by match rank,
+ * then by selection, preserving the popularity and name order within ties. */
+export function indexLibraryTags<T extends EagleTagSearchSource>(tags: readonly T[]) {
   return tags
-    .map((tag) => {
-      const index = createEagleTagIndex(tag);
-      return { tag, index, matchRank: getEagleTagMatchRank(index, query) };
-    })
-    .filter(
-      (
-        entry,
-      ): entry is typeof entry & {
-        matchRank: number;
-      } => entry.matchRank !== null,
-    )
+    .map((tag) => ({ tag, index: createEagleTagIndex(tag) }))
     .sort(
       (left, right) =>
-        left.matchRank - right.matchRank ||
-        Number(selectedIds.has(right.tag.id)) - Number(selectedIds.has(left.tag.id)) ||
         Number(Boolean(right.tag.isStarred)) - Number(Boolean(left.tag.isStarred)) ||
         right.tag.assetCount - left.tag.assetCount ||
         compareEagleTagIndexes(left.index, right.index),
-    )
-    .map(({ tag, index }) => ({ tag, index }));
+    );
+}
+export function searchLibraryTags<T extends EagleTagSearchSource>(
+  entries: { tag: T; index: EagleTagIndex }[],
+  query: string,
+  selectedTagIds: readonly string[] = [],
+) {
+  if (!query.trim() && !selectedTagIds.length) return entries;
+  const rank = createLibraryTagMatcher(query);
+  const selected = selectedTagIds.length ? new Set(selectedTagIds) : null;
+  const groups: (typeof entries)[] = [];
+  for (const entry of entries) {
+    const match = rank(entry.index);
+    if (match === null) continue;
+    const group = selected ? match * 2 + (selected.has(entry.tag.id) ? 0 : 1) : match;
+    (groups[group] ??= []).push(entry);
+  }
+  return groups.flat();
 }
 export function compareEagleTagIndexes(left: EagleTagIndex, right: EagleTagIndex): number {
   return (

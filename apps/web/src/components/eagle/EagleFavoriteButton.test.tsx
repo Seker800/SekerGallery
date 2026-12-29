@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { EagleFavoriteButton, setLibraryFavorite } from './EagleFavoriteButton';
+import { createEagleQueryKeys } from './eagle-query-keys';
 import type { EagleAssetListItem } from '../../lib/eagle-api';
 
 const api = vi.hoisted(() => ({
@@ -29,13 +30,44 @@ const assets = [
   },
   { id: 'two', manualTags: [] },
 ] as unknown as EagleAssetListItem[];
-function show(items = assets) {
+function show(items = assets, client = new QueryClient()) {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <EagleFavoriteButton assets={items} role="menuitem" />
     </QueryClientProvider>,
   );
 }
+it('reuses only the current library system tag and still checks live privacy before writing', async () => {
+  const client = new QueryClient();
+  const cached = { id: 'cached', name: '收藏', systemKey: 'FAVORITE' };
+  client.setQueryData(createEagleQueryKeys('owner', 'PHOTO').manualTags, [cached]);
+  api.getEaglePrivacySettings.mockResolvedValueOnce({ tagIds: [cached.id] });
+  show(assets, client);
+  fireEvent.click(screen.getByRole('menuitem', { name: '收藏' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('私密');
+  expect(api.batchChangeEagleManualTags).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('menuitem', { name: '收藏' }));
+  await screen.findByRole('menuitem', { name: '已收藏' });
+  expect(api.listEagleManualTags).not.toHaveBeenCalled();
+  expect(api.getEaglePrivacySettings).toHaveBeenCalledTimes(2);
+  expect(api.batchChangeEagleManualTags).toHaveBeenCalledWith(
+    expect.objectContaining({ addTagIds: ['cached'] }),
+  );
+});
+it('looks up a missing favorite even when another account or mode already has it', async () => {
+  const client = new QueryClient();
+  const cached = [{ id: 'wrong', name: '收藏', systemKey: 'FAVORITE' }];
+  client.setQueryData(createEagleQueryKeys('other', 'PHOTO').manualTags, cached);
+  client.setQueryData(createEagleQueryKeys('owner', 'MATERIAL').manualTags, cached);
+  client.setQueryData(createEagleQueryKeys('owner', 'PHOTO').manualTags, []);
+  show(assets, client);
+  fireEvent.click(screen.getByRole('menuitem', { name: '收藏' }));
+  await screen.findByRole('menuitem', { name: '已收藏' });
+  expect(api.listEagleManualTags).toHaveBeenCalledOnce();
+  expect(api.batchChangeEagleManualTags).toHaveBeenCalledWith(
+    expect.objectContaining({ addTagIds: ['favorite'] }),
+  );
+});
 it('favorites a mixed selection and removes only the favorite tag on the second click', async () => {
   show();
   fireEvent.click(screen.getByRole('menuitem', { name: '收藏' }));

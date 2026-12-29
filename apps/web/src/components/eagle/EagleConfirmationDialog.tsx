@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { t } from '../../i18n';
+import { useLayoutEffect, useEffect, useId, useRef, type ReactNode } from 'react';
 import styles from './EagleConfirmationDialog.module.css';
 
 /** Native modal focus/escape protocol; callers own the decision, copy and async state. */
@@ -20,12 +21,16 @@ export function EagleConfirmationDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId(),
     descriptionId = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const element = dialog.current;
     if (element?.showModal) element.showModal();
     else element?.setAttribute('open', '');
-    (element?.querySelector<HTMLElement>('button:not(:disabled)') ?? element)?.focus();
+    (
+      element?.querySelector<HTMLElement>('[data-initial-focus]:not(:disabled)') ??
+      element?.querySelector<HTMLElement>('button:not(:disabled)') ??
+      element
+    )?.focus();
     return () => {
       element?.close?.();
       if (previous?.isConnected) previous.focus({ preventScroll: true });
@@ -42,6 +47,7 @@ export function EagleConfirmationDialog({
       tabIndex={-1}
       className={`${styles.dialog} ${className}`}
       role="alertdialog"
+      aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       onKeyDown={(event) => {
@@ -82,5 +88,54 @@ export function EagleConfirmationDialog({
       {children}
       <footer>{actions}</footer>
     </dialog>
+  );
+}
+
+export interface LibraryDecision {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+}
+
+export function LibraryActionConfirmation({
+  decision,
+  onClose,
+  destructive = true,
+  pending = false,
+  error,
+}: {
+  decision: LibraryDecision;
+  onClose: () => void;
+  destructive?: boolean;
+  pending?: boolean;
+  error?: string;
+}) {
+  const cancel = () => {
+    if (!pending) onClose();
+  };
+  return (
+    <EagleConfirmationDialog
+      title={decision.title}
+      description={decision.description}
+      onCancel={cancel}
+      actions={
+        <>
+          <button type="button" disabled={pending} onClick={cancel}>
+            {t('取消')}
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            data-intent={destructive ? 'danger' : 'primary'}
+            onClick={decision.onConfirm}
+          >
+            {pending ? t('正在提交…') : decision.confirmLabel}
+          </button>
+        </>
+      }
+    >
+      {error && <p role="alert">{error}</p>}
+    </EagleConfirmationDialog>
   );
 }

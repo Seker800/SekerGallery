@@ -63,6 +63,40 @@ function setup(body: unknown = { items: [asset()] }, maxEntries = 100) {
 }
 
 describe('server list authority for desktop media', () => {
+  it('only matches published captures against a current, public initial temporary original', async () => {
+    const original = {
+      libraryMode: 'TEMPORARY',
+      mediaRevision: 1,
+      mimeType: 'video/mp4',
+      byteSize: 15,
+    };
+    const { snapshot, fetch } = setup({ items: [asset(original)] });
+    const read = () => snapshot.read('/api/temporary/assets');
+    const match = () => snapshot.captureOriginal(identity, assetId);
+    expect(match()).toBeUndefined();
+    await read();
+    expect(match()).toEqual({ mimeType: 'video/mp4', byteSize: 15 });
+    expect(snapshot.captureOriginal({ ...identity, ownerId: 'other' }, assetId)).toBeUndefined();
+    expect(
+      snapshot.captureOriginal({ ...identity, deploymentId: 'other' }, assetId),
+    ).toBeUndefined();
+    snapshot.reset();
+    expect(match()).toBeUndefined();
+    for (const change of [
+      { isPrivate: true },
+      { deletedAt: 'today' },
+      { libraryMode: 'MATERIAL' },
+      { mediaRevision: 2 },
+      { mimeType: 'image/jpeg' },
+      { byteSize: 0 },
+    ]) {
+      await read();
+      fetch.mockResolvedValueOnce(Response.json({ items: [asset({ ...original, ...change })] }));
+      await read();
+      expect(match()).toBeUndefined();
+    }
+  });
+
   it('uses one server list request to authorize exact current public renditions in one mode', async () => {
     const { snapshot, fetch } = setup();
     expect(snapshot.allows(media, identity, entry)).toBe(false);

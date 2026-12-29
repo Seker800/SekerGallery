@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="capture.css" />
   </head>
   <body>
-    <canvas id="desktop" aria-hidden="true"></canvas>
+    <canvas id="desktop" width="0" height="0" aria-hidden="true"></canvas>
     <div id="hint" role="status">拖动鼠标选择范围 · Esc 取消</div>
     <div id="selection" hidden>
       <canvas id="ink"></canvas>
@@ -94,6 +94,12 @@
         </button>
       </span>
       <span id="audio" hidden>
+        <select id="quality" aria-label="录屏画质">
+          <option value="original">原画 · 60 fps</option>
+          <option value="high" selected>高清 · 60 fps</option>
+          <option value="compact">省空间 · 30 fps</option>
+        </select>
+        <output id="estimate"></output>
         <label id="system-option"><input type="checkbox" id="system" />电脑声音</label>
         <label><input type="checkbox" id="microphone" />麦克风</label>
       </span>

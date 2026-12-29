@@ -1,4 +1,5 @@
-import { decodeCaptureBitmap } from '../shared/capture-bitmap';
+import { paintCaptureFrame } from './capture-frame';
+import { recordingQuality, recordingSettings } from './recording-quality';
 import { captureRegion, type Point, type Region } from '../shared/capture-pixels';
 import type { CaptureBridge, CaptureMode } from '../shared/capture-bridge';
 import { paintMark, tools, type Mark, type Tool } from './capture-annotations';
@@ -16,6 +17,7 @@ function element<T extends HTMLElement>(id: string) {
 const desktop = element<HTMLCanvasElement>('desktop');
 const selection = element('selection');
 const toolbar = element('toolbar');
+const quality = element<HTMLSelectElement>('quality');
 const ink = element<HTMLCanvasElement>('ink');
 const context = ink.getContext('2d')!;
 const undo = element<HTMLButtonElement>('undo');
@@ -64,6 +66,24 @@ const point = (event: PointerEvent) => ({
   x: clamp(event.clientX, 0, innerWidth),
   y: clamp(event.clientY, 0, innerHeight),
 });
+function updateEstimate() {
+  if (!native || mode !== 'recording') return;
+  const { videoBitsPerSecond } = recordingSettings(
+    recordingQuality(quality.value),
+    native.width,
+    native.height,
+  );
+  const mb = Math.round((videoBitsPerSecond * 60) / 8_000_000);
+  const estimate = element('estimate');
+  estimate.textContent = isEnglish ? `≈${mb} MB/min` : `约 ${mb} MB/分钟`;
+  estimate.title = isEnglish
+    ? 'Estimated video size. Actual usage varies with motion and audio.'
+    : '按目标码率估算，实际大小随画面和声音变化。';
+}
+quality.addEventListener('change', () => {
+  updateEstimate();
+  placeToolbar();
+});
 function showError(error: unknown) {
   const message = element('error');
   message.textContent = error instanceof Error ? error.message : String(error);
@@ -91,6 +111,7 @@ function setMode(next: CaptureMode) {
       : '录屏';
   element('tools').hidden = next === 'recording';
   element('audio').hidden = next === 'screenshot';
+  updateEstimate();
   element('finish-key').hidden = next === 'recording';
   element('finish-label').textContent =
     next === 'screenshot'
@@ -166,13 +187,10 @@ function placeToolbar() {
 function drawRegion(first: Point, last: Point) {
   const next = captureRegion(first, last, innerWidth, innerHeight, desktop.width, desktop.height);
   if (!next) return;
-  const changed =
-    !native ||
-    next.x !== native.x ||
-    next.y !== native.y ||
-    next.width !== native.width ||
-    next.height !== native.height;
+  const resized = next.width !== native?.width || next.height !== native?.height;
+  const changed = resized || next.x !== native?.x || next.y !== native?.y;
   native = next;
+  if (resized) updateEstimate();
   local = {
     x: Math.min(first.x, last.x),
     y: Math.min(first.y, last.y),
@@ -383,6 +401,7 @@ async function save() {
         recordingBufferBytes,
         element<HTMLInputElement>('system').checked,
         element<HTMLInputElement>('microphone').checked,
+        recordingQuality(quality.value),
       );
       return;
     }
@@ -390,7 +409,7 @@ async function save() {
     const { x, y, width, height } = native;
     output.width = width;
     output.height = height;
-    const target = output.getContext('2d')!;
+    const target = output.getContext('2d', { colorSpace: 'srgb' })!;
     target.drawImage(desktop, x, y, width, height, 0, 0, width, height);
     flushInk();
     if (marks.length) target.drawImage(ink, 0, 0);
@@ -450,7 +469,7 @@ document.addEventListener('keydown', (event) => {
     else cancel();
     return;
   }
-  if (event.target instanceof HTMLInputElement) return;
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
   if (
     event.code === 'Space' &&
     !(event.target instanceof HTMLButtonElement && event.target.matches(':focus-visible'))
@@ -499,10 +518,8 @@ window.addEventListener('blur', clearSpace);
 void bridge
   .preview()
   .then(
-    ({
-      bitmap,
-      width,
-      height,
+    async ({
+      frame,
       recordingBufferBytes: pendingBytes,
       mode,
       isEnglish: english,
@@ -530,13 +547,13 @@ void bridge
         element('system-option').lastChild!.textContent = 'System audio';
         element('microphone').parentElement!.lastChild!.textContent = 'Microphone';
         textInput.setAttribute('aria-label', 'Annotation text');
+        quality.setAttribute('aria-label', 'Recording quality');
+        ['Original · 60 fps', 'High · 60 fps', 'Compact · 30 fps'].forEach((label, i) => {
+          quality.options[i]!.text = label;
+        });
       }
       element('system-option').hidden = !systemAudio;
-      desktop.width = width;
-      desktop.height = height;
-      desktop
-        .getContext('2d')!
-        .putImageData(new ImageData(decodeCaptureBitmap(bitmap), width, height), 0, 0);
+      await paintCaptureFrame(desktop, frame);
       setMode(mode);
     },
   )

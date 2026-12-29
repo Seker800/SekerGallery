@@ -238,3 +238,32 @@ it('aborts a real in-flight query on privacy reset before its late response can 
   expect(cache.store.size).toBe(0);
   expect(client.getQueryData(key)).toBeUndefined();
 });
+
+it('coalesces a burst of ready photo projections without losing scope or surviving revocation', async () => {
+  vi.useFakeTimers();
+  const { client, cache, keys } = fixture('PHOTO');
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  cache.scheduleRegroup();
+  await vi.advanceTimersByTimeAsync(450);
+  cache.scheduleRegroup();
+  expect(invalidate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: keys.assets });
+  cache.scheduleRegroup();
+  cache.clearNavigation();
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(invalidate).toHaveBeenCalledTimes(1);
+});
+
+it('refreshes a single ready photo immediately and combines subsequent arrivals', async () => {
+  vi.useFakeTimers();
+  const { client, cache, keys } = fixture('PHOTO');
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  cache.scheduleRegroup(true);
+  expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: keys.assets });
+  cache.scheduleRegroup(true);
+  cache.scheduleRegroup(true);
+  expect(invalidate).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(invalidate).toHaveBeenCalledTimes(2);
+});

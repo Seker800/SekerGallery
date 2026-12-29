@@ -1,11 +1,13 @@
+import { LibraryFormDialog } from '../library/LibraryFormDialog';
 import { t } from '../../i18n';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { IconPlus, IconSearch, IconTags, IconX } from '@tabler/icons-react';
 import type { EagleManualTag, EagleManualTagGroup } from '../../lib/eagle-api';
 import {
-  createEagleTagIndex,
+  createLibraryTagMatcher,
   normalizeEagleTagSearchText,
-  searchAndSortEagleTags,
+  indexLibraryTags,
+  searchLibraryTags,
 } from './eagle-tag-index';
 import { EagleVirtualList } from './EagleVirtualList';
 import styles from './EagleBatchTagPicker.module.css';
@@ -13,6 +15,7 @@ type TagScope = 'ALL' | 'UNCATEGORIZED' | 'STARRED' | `GROUP:${string}`;
 interface EagleBatchTagPickerProps {
   mode?: 'add' | 'remove';
   assetCount: number;
+  countedAssetCount?: number;
   tags: EagleManualTag[];
   manualTagGroups?: EagleManualTagGroup[];
   selectedAssetCountByTagId?: Readonly<Record<string, number>>;
@@ -25,6 +28,7 @@ interface EagleBatchTagPickerProps {
 export function EagleBatchTagPicker({
   mode = 'add',
   assetCount,
+  countedAssetCount = assetCount,
   tags,
   manualTagGroups = [],
   selectedAssetCountByTagId,
@@ -35,57 +39,69 @@ export function EagleBatchTagPicker({
   onClose,
 }: EagleBatchTagPickerProps) {
   const isRemoving = mode === 'remove';
-  const dialogTitle = isRemoving ? t('删除人工标签') : t('添加标签');
+  const dialogTitle = isRemoving ? t('移除人工标签') : t('添加标签');
   const [query, setQuery] = useState('');
   const [tagScope, setTagScope] = useState<TagScope>('ALL');
   const [createdTags, setCreatedTags] = useState<EagleManualTag[]>([]);
+  const [lastSearchChoice, setLastSearchChoice] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const selectedSet = useMemo(() => new Set(selectedTagIds), [selectedTagIds]);
   const searchInput = useRef<HTMLInputElement>(null);
   const allTags = useMemo(() => {
     const tagsById = new Map(tags.map((tag) => [tag.id, tag]));
     createdTags.forEach((tag) => tagsById.set(tag.id, tag));
     return [...tagsById.values()];
   }, [createdTags, tags]);
-  const tagIndexes = useMemo(() => allTags.map((tag) => createEagleTagIndex(tag)), [allTags]);
+  const indexedTags = useMemo(() => indexLibraryTags(allTags), [allTags]);
   const scopedTags = useMemo(() => {
-    if (tagScope === 'ALL') return allTags;
-    if (tagScope === 'UNCATEGORIZED') return allTags.filter((tag) => tag.groupId === null);
-    if (tagScope === 'STARRED') return allTags.filter((tag) => tag.isStarred);
+    if (tagScope === 'ALL') return indexedTags;
+    if (tagScope === 'UNCATEGORIZED') return indexedTags.filter(({ tag }) => tag.groupId === null);
+    if (tagScope === 'STARRED') return indexedTags.filter(({ tag }) => tag.isStarred);
     const groupId = tagScope.slice(6);
-    return allTags.filter((tag) => tag.groupId === groupId);
-  }, [allTags, tagScope]);
+    return indexedTags.filter(({ tag }) => tag.groupId === groupId);
+  }, [indexedTags, tagScope]);
   const visibleTags = useMemo(
-    () => searchAndSortEagleTags(scopedTags, query, selectedTagIds),
-    [query, scopedTags, selectedTagIds],
-  );
-  const recentTags = useMemo(
+    // After clearing a search, keep its choice visible even if the normal
+    // sort would put it off-screen. Checkbox clicks never reorder the list.
     () =>
-      visibleTags
-        .filter(({ tag }) => tag.lastUsedAt !== null)
-        .sort(
-          (left, right) =>
-            Date.parse(right.tag.lastUsedAt ?? '') - Date.parse(left.tag.lastUsedAt ?? ''),
-        ),
-    [visibleTags],
+      searchLibraryTags(scopedTags, query, !query && lastSearchChoice ? [lastSearchChoice] : []),
+    [query, scopedTags, lastSearchChoice],
   );
+  const byRecency = useMemo(
+    () =>
+      isRemoving
+        ? []
+        : scopedTags
+            .filter(({ tag }) => tag.lastUsedAt !== null)
+            .map((entry) => ({ entry, time: Date.parse(entry.tag.lastUsedAt!) }))
+            .sort((a, b) => b.time - a.time)
+            .map(({ entry }) => entry),
+    [isRemoving, scopedTags],
+  );
+  const recentTags = useMemo(() => {
+    if (!query.trim()) return byRecency;
+    const match = createLibraryTagMatcher(query);
+    return byRecency.filter(({ index }) => match(index) !== null);
+  }, [byRecency, query]);
   const trimmedQuery = query.trim();
   const normalizedQuery = normalizeEagleTagSearchText(trimmedQuery);
   const compactQuery = normalizedQuery.replace(/\s+/gu, '');
   const asciiQuery = compactQuery.length > 0 && /^[a-z0-9]+$/u.test(compactQuery);
   const hasNameMatch =
-    asciiQuery && tagIndexes.some((index) => index.compactName.includes(compactQuery));
+    asciiQuery && indexedTags.some(({ index }) => index.compactName.includes(compactQuery));
   const hasPinyinMatch =
     asciiQuery &&
-    tagIndexes.some(
-      (index) =>
+    !hasNameMatch &&
+    indexedTags.some(
+      ({ index }) =>
         index.fullPinyin.includes(compactQuery) || index.pinyinInitials.includes(compactQuery),
     );
   // Pinyin searches are searches, not names: do not create a tag literally called "yjfw".
   const pinyinOnlyMatch = hasNameMatch === false && hasPinyinMatch;
-  const exactNameMatch = allTags.some(
-    (tag) => normalizeEagleTagSearchText(tag.name) === normalizedQuery,
-  );
+  const exactNameMatch =
+    Boolean(normalizedQuery) &&
+    indexedTags.some(({ index }) => index.normalizedName === normalizedQuery);
   const canCreate = Boolean(
     !isRemoving &&
     onCreate &&
@@ -95,30 +111,27 @@ export function EagleBatchTagPicker({
     !pinyinOnlyMatch,
   );
   const showAppliedCount = !isRemoving && selectedAssetCountByTagId !== undefined;
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [onClose]);
   const toggleTag = (tagId: string) => {
     setSelectedTagIds((current) =>
       current.includes(tagId) ? current.filter((id) => id !== tagId) : [...current, tagId],
     );
   };
-  const createTag = async () => {
-    if (!onCreate || !canCreate) return;
+  const canCreateAndApply = canCreate && !selectedTagIds.length && !visibleTags.length;
+  const createTag = async (applyNow = false) => {
+    if (!onCreate || !canCreate || pending || isCreating) return;
     setIsCreating(true);
     try {
       const tag = await onCreate(trimmedQuery);
+      // A closed dialog no longer owns the selection. Creating a name may
+      // already have succeeded, but never start the second write after close.
+      if (!searchInput.current) return;
+      setLastSearchChoice(tag.id);
       setCreatedTags((current) => [...current, tag]);
       setSelectedTagIds((current) => (current.includes(tag.id) ? current : [...current, tag.id]));
-      if (tagScope.startsWith('GROUP:') && tag.groupId !== tagScope.slice(6)) setTagScope('ALL');
+      if (tagScope !== 'ALL') setTagScope('ALL');
       setQuery('');
-      searchInput.current?.focus();
+      searchInput.current.focus();
+      if (applyNow) onApply([tag.id]);
     } catch {
       // The parent mutation exposes the API error through the dialog's error prop.
     } finally {
@@ -126,29 +139,37 @@ export function EagleBatchTagPicker({
     }
   };
   const apply = () => {
-    if (selectedTagIds.length > 0) onApply(selectedTagIds);
+    if (pending || isCreating) return;
+    if (canCreateAndApply) void createTag(true);
+    else if (selectedTagIds.length) onApply(selectedTagIds);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (pending || isCreating) return;
     if (canCreate) {
       void createTag();
+      return;
+    }
+    if (trimmedQuery) {
+      const match =
+        visibleTags.find(({ index }) => index.normalizedName === normalizedQuery) ??
+        (visibleTags.length === 1 ? visibleTags[0] : undefined);
+      if (match) {
+        setLastSearchChoice(match.tag.id);
+        if (!selectedSet.has(match.tag.id)) toggleTag(match.tag.id);
+        setQuery('');
+      }
       return;
     }
     apply();
   };
   return (
-    <div
-      className={styles.backdrop}
-      role="presentation"
-      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    <LibraryFormDialog
+      label={dialogTitle}
+      dismissOnBackdrop={!selectedTagIds.length && !query && !isCreating}
+      onClose={onClose}
     >
-      <form
-        className={`${styles.dialog} ${isRemoving ? '' : styles.dialogWide}`}
-        role="dialog"
-        aria-modal="true"
-        aria-label={dialogTitle}
-        onSubmit={submit}
-      >
+      <form className={`${styles.dialog} ${isRemoving ? '' : styles.dialogWide}`} onSubmit={submit}>
         <header>
           <div>
             <IconTags size={19} />
@@ -166,21 +187,32 @@ export function EagleBatchTagPicker({
           <IconSearch size={16} aria-hidden="true" />
           <input
             ref={searchInput}
-            autoFocus
+            readOnly={isCreating || pending}
+            data-initial-focus
             type="search"
-            aria-label={isRemoving ? t('搜索可删除标签') : t('搜索可添加标签')}
+            aria-label={isRemoving ? t('搜索可移除标签') : t('搜索可添加标签')}
             placeholder={t('搜索名称、拼音或首字母')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                apply();
-              }
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              if (event.repeat) return;
+              if (event.metaKey || event.ctrlKey) apply();
+              else event.currentTarget.form?.requestSubmit();
             }}
           />
         </label>
-        <div className={styles.tagList}>
+        <div className={styles.tagList} inert={isCreating || pending}>
+          {countedAssetCount < assetCount && (
+            <small className={styles.coverage}>
+              {t('只统计已加载的 {{count}} 项。操作会应用到全部 {{total}} 项。', {
+                count: countedAssetCount,
+                total: assetCount,
+              })}
+            </small>
+          )}
           {manualTagGroups.length > 0 && (
             <label className={styles.groupFilter}>
               <span>{t('标签组')}</span>
@@ -231,12 +263,12 @@ export function EagleBatchTagPicker({
           <div className={`${styles.tagColumns} ${isRemoving ? styles.tagColumnsSingle : ''}`}>
             <section
               className={styles.tagColumn}
-              aria-label={isRemoving ? t('可删除标签') : t('所有标签')}
+              aria-label={isRemoving ? t('可移除标签') : t('所有标签')}
             >
-              <h3>{isRemoving ? t('可删除标签') : t('所有标签')}</h3>
+              <h3>{isRemoving ? t('可移除标签') : t('所有标签')}</h3>
               {visibleTags.length > 0 ? (
                 <EagleVirtualList
-                  ariaLabel={isRemoving ? t('可删除标签列表') : t('所有标签列表')}
+                  ariaLabel={isRemoving ? t('可移除标签列表') : t('所有标签列表')}
                   className={styles.virtualTagList}
                   items={visibleTags}
                   itemKey={({ tag }) => tag.id}
@@ -245,10 +277,10 @@ export function EagleBatchTagPicker({
                   renderItem={({ tag }) => (
                     <BatchTagOption
                       tag={tag}
-                      selected={selectedTagIds.includes(tag.id)}
+                      selected={selectedSet.has(tag.id)}
                       selectedAssetCount={selectedAssetCountByTagId?.[tag.id]}
                       showApplied={showAppliedCount}
-                      assetCount={assetCount}
+                      assetCount={countedAssetCount}
                       isRemoving={isRemoving}
                       onToggle={toggleTag}
                     />
@@ -274,10 +306,10 @@ export function EagleBatchTagPicker({
                     renderItem={({ tag }) => (
                       <BatchTagOption
                         tag={tag}
-                        selected={selectedTagIds.includes(tag.id)}
+                        selected={selectedSet.has(tag.id)}
                         selectedAssetCount={selectedAssetCountByTagId?.[tag.id]}
                         showApplied={showAppliedCount}
-                        assetCount={assetCount}
+                        assetCount={countedAssetCount}
                         recent
                         onToggle={toggleTag}
                       />
@@ -303,7 +335,9 @@ export function EagleBatchTagPicker({
               ? t('已选择 {{value1}} 个标签', {
                   value1: selectedTagIds.length,
                 })
-              : t('选择一个或多个标签')}
+              : canCreateAndApply
+                ? t('将新标签添加到 {{count}} 项', { count: assetCount })
+                : t('选择一个或多个标签')}
           </span>
           <button type="button" onClick={onClose}>
             {' ' + t('取消') + ' '}
@@ -312,24 +346,32 @@ export function EagleBatchTagPicker({
             className={styles.primary}
             type="button"
             aria-label={
-              isRemoving
-                ? t('从 {{value1}} 项素材删除 {{value2}} 个标签', {
-                    value1: assetCount,
-                    value2: selectedTagIds.length,
-                  })
-                : t('添加 {{value1}} 个标签到 {{value2}} 项素材', {
-                    value1: selectedTagIds.length,
-                    value2: assetCount,
-                  })
+              canCreateAndApply
+                ? t('创建并添加')
+                : isRemoving
+                  ? t('从 {{value1}} 项素材移除 {{value2}} 个标签', {
+                      value1: assetCount,
+                      value2: selectedTagIds.length,
+                    })
+                  : t('添加 {{value1}} 个标签到 {{value2}} 项素材', {
+                      value1: selectedTagIds.length,
+                      value2: assetCount,
+                    })
             }
-            disabled={selectedTagIds.length === 0 || pending || isCreating}
+            disabled={(!canCreateAndApply && !selectedTagIds.length) || pending || isCreating}
             onClick={apply}
           >
-            {isRemoving ? t('删除') : t('添加')}
+            {pending || isCreating
+              ? t('提交中…')
+              : canCreateAndApply
+                ? t('创建并添加')
+                : isRemoving
+                  ? t('移除')
+                  : t('添加')}
           </button>
         </footer>
       </form>
-    </div>
+    </LibraryFormDialog>
   );
 }
 function BatchTagOption({

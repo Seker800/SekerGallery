@@ -31,7 +31,7 @@ export function taskFamilyLabels(family: TaskFamily): [string, string, string, s
       t('图库服务器 · 重'),
     ],
     EMBEDDING: [
-      t('2B 向量搜图'),
+      t('智能搜索'),
       t('计算图片向量，用于文字和相似图搜索。'),
       t('预览图 + 2B 模型'),
       t('计算节点 · 较重'),
@@ -181,10 +181,15 @@ export function taskStatusLabel(
             : t('等待执行');
     }
     case 'RUNNING':
-      return t('计算ing');
+      return t('处理中');
     case 'QUEUED':
-      return t('排队ing');
+      return t('等待执行');
     case 'STOPPED':
+      if (!group.failed) {
+        const management = resolveTaskManagement(group, schedule);
+        if (management.execution === 'PAUSED') return t('已暂停');
+        if (management.execution === 'DISABLED') return t('服务器未启用');
+      }
       return group.failed > 0
         ? t('已停止（{{count}}项失败）', { count: group.failed })
         : t('已停止');

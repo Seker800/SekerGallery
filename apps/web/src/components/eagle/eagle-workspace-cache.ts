@@ -1,5 +1,7 @@
+import { refreshLibraryFirstPages } from './library-first-page-refresh';
 import type { LibraryMode } from '@sekereagle/library-core';
-import type { AssetOperationKind } from '@sekereagle/library-core';
+import { assetMetadataChange } from './eagle-list-dependencies';
+import type { AssetOperationKind, AssetOperationSummary } from '@sekereagle/library-core';
 import { EagleOperationChanges } from './eagle-operation-changes';
 import { LibraryUploadQueue } from '../../lib/library-upload-queue';
 import { OriginalDownloadQueue } from '../../lib/original-download-queue';
@@ -47,24 +49,27 @@ class EagleWorkspaceCache {
     kind: AssetOperationKind,
     assetIds: string[],
     projectedCount?: number,
+    targetMode?: LibraryMode,
   ) {
-    const existing = this.operations.entries.find((entry) => entry.id === id);
+    const existing = this.operations.get(id);
     if (existing?.pending) return;
-    const countQuery = this.client
-      .getQueryCache()
-      .findAll({ queryKey: this.#keys.libraryCounts })[0];
-    const count = (countQuery?.state.data as { count?: number } | undefined)?.count;
-    const known = [...new Set(assetIds)].filter(
-      (assetId) => this.store.get(assetId) && this.operations.visible(assetId, kind === 'RESTORE'),
-    );
-    if (kind === 'TRASH' || kind === 'RESTORE' || kind === 'DUPLICATE_CLEANUP')
-      this.operations.adjustCount(
-        count,
-        (projectedCount ?? known.length) * (kind === 'RESTORE' ? 1 : -1),
-      );
+    const affectsCount = kind === 'TRASH' || kind === 'RESTORE' || kind === 'DUPLICATE_CLEANUP';
+    if (affectsCount) {
+      const countQuery = this.client
+        .getQueryCache()
+        .findAll({ queryKey: this.#keys.libraryCounts })[0];
+      const count = (countQuery?.state.data as { count?: number } | undefined)?.count;
+      const knownCount =
+        projectedCount ??
+        [...new Set(assetIds)].filter(
+          (assetId) =>
+            this.store.get(assetId) && this.operations.visible(assetId, kind === 'RESTORE'),
+        ).length;
+      this.operations.adjustCount(count, knownCount * (kind === 'RESTORE' ? 1 : -1));
+    }
     if (existing) this.operations.resume(id);
-    else this.operations.begin(id, kind, assetIds, projectedCount);
-    if (kind === 'TRASH' || kind === 'RESTORE' || kind === 'DUPLICATE_CLEANUP') {
+    else this.operations.begin(id, kind, assetIds, projectedCount, targetMode);
+    if (affectsCount) {
       const companions = assetIds.flatMap((assetId) => {
         const motion = this.store.get(assetId)?.livePhotoMotion;
         return motion ? [motion.assetId] : [];
@@ -86,10 +91,7 @@ class EagleWorkspaceCache {
     isBatchSelection: boolean;
     selectionMode: boolean;
   } | null = null;
-  readonly uploads = new LibraryUploadQueue(
-    (key) => this.client.invalidateQueries({ queryKey: key }),
-    () => this.retainTransfer(),
-  );
+  readonly uploads: LibraryUploadQueue;
   readonly downloads = new OriginalDownloadQueue(() => this.retainTransfer());
   private retainTransfer() {
     const release = this.retain(false);
@@ -110,8 +112,61 @@ class EagleWorkspaceCache {
     };
   }
   readonly scrollPositions = new Map<string, number>();
-  clearNavigation() {
+  #statusCheck: ReturnType<typeof setTimeout> | undefined;
+  #statusDeadline = 0;
+  // The admission response already describes queued work. Give the worker
+  // a chance to publish receipts before reading again, including on undo.
+  observeAccepted(summary: AssetOperationSummary) {
+    if (this.#disposed) return;
+    this.operations.observe(summary);
+    const { kind, queued, running } = summary;
+    const shortAction =
+      kind === 'TRASH' ||
+      kind === 'RESTORE' ||
+      kind === 'SEND' ||
+      (kind === 'METADATA_COMMAND' && assetMetadataChange(summary.commandType));
+    if (!shortAction || !(queued || running) || !this.operations.get(summary.id)?.pending) {
+      void this.client.invalidateQueries({ queryKey: this.#keys.operations });
+      return;
+    }
+    // A late undo in the same burst needs its own settling time. Bound the
+    // debounce so continuous editing cannot postpone observation indefinitely.
+    const now = Date.now();
+    if (this.#statusCheck === undefined) this.#statusDeadline = now + 800;
+    clearTimeout(this.#statusCheck);
+    this.#statusCheck = setTimeout(
+      () => {
+        this.#statusCheck = undefined;
+        if (this.operations.hasPending())
+          void this.client.invalidateQueries({ queryKey: this.#keys.operations });
+      },
+      Math.min(400, Math.max(0, this.#statusDeadline - now)),
+    );
+  }
+  #lastRegroup = -Infinity;
+  #regroupTimer?: ReturnType<typeof setTimeout>;
+  // Thumbnails are merged immediately. Folded photos and capture order need
+  // a consistent list read, shared by the burst and cancelled on revocation.
+  scheduleRegroup = (singleReady = false) => {
+    if (this.#disposed || this.#regroupTimer !== undefined) return;
+    const refresh = () => {
+      this.#regroupTimer = undefined;
+      this.#lastRegroup = Date.now();
+      void this.client.invalidateQueries({ queryKey: this.#keys.assets });
+    };
+    if (singleReady && Date.now() - this.#lastRegroup >= 1000) refresh();
+    else this.#regroupTimer = setTimeout(refresh, 1000);
+  };
+  #clearOperations() {
+    this.#lastRegroup = -Infinity;
+    clearTimeout(this.#regroupTimer);
+    this.#regroupTimer = undefined;
+    clearTimeout(this.#statusCheck);
+    this.#statusCheck = undefined;
     this.operations.clear();
+  }
+  clearNavigation() {
+    this.#clearOperations();
     this.downloads.clear();
     this.uploads.clear();
     this.browse = null;
@@ -149,6 +204,12 @@ class EagleWorkspaceCache {
     private readonly onDispose: () => void,
   ) {
     this.#keys = createEagleQueryKeys(ownerId, mode);
+    this.uploads = new LibraryUploadQueue(
+      (key) => this.client.invalidateQueries({ queryKey: key }),
+      () => this.retainTransfer(),
+      () =>
+        refreshLibraryFirstPages(client, ownerId, () => this.operations.epoch, mode, ['ACTIVE']),
+    );
     // Query clients (including connection/session resets) must not share entities.
     this.store = new EagleAssetEntityStore();
     this.#unsubscribe = client.getQueryCache().subscribe((event) => {
@@ -169,7 +230,7 @@ class EagleWorkspaceCache {
         if (!client.getQueryCache().findAll({ queryKey: this.#keys.root }).length) {
           this.downloads.clear();
           this.uploads.clear();
-          this.operations.clear();
+          this.#clearOperations();
         }
         this.#collect();
       }
