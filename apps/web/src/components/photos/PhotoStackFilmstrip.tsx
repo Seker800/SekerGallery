@@ -1,5 +1,5 @@
 import { createEagleQueryKeys } from '../eagle/eagle-query-keys';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { IconChevronLeft, IconChevronRight, IconPhoto, IconStarFilled } from '@tabler/icons-react';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
@@ -93,7 +93,7 @@ export function PhotoStackFilmstrip({
     </div>
   );
 }
-function StackThumbnail({
+const StackThumbnail = memo(function StackThumbnail({
   id,
   index,
   selected,
@@ -110,7 +110,6 @@ function StackThumbnail({
   viewport: RefObject<HTMLOListElement | null>;
   onSelect: (id: string) => void;
 }) {
-  const { ownerId, api } = useLibraryWorkspace();
   const button = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
   useEffect(() => {
@@ -127,23 +126,6 @@ function StackThumbnail({
     observer.observe(button.current);
     return () => observer.disconnect();
   }, [loaded, visible, viewport]);
-  const query = useQuery({
-    queryKey: stackAssetKey(ownerId, id),
-    queryFn: () => api.getEagleAsset(id),
-    enabled: !loaded && (visible || selected),
-  });
-  const asset = loaded ?? query.data;
-  const thumbnail = asset?.renditions
-    .filter(
-      (row) =>
-        row.kind === 'THUMBNAIL' &&
-        row.revision === asset.mediaRevision &&
-        (!row.mimeType || row.mimeType.startsWith('image/')),
-    )
-    .sort((a, b) => (a.width ?? Infinity) - (b.width ?? Infinity))[0];
-  const src = thumbnail
-    ? getEagleRenditionContentUrl(id, thumbnail.id, thumbnail.kind, 'PHOTO')
-    : undefined;
   return (
     <li className={styles.item}>
       <button
@@ -152,16 +134,17 @@ function StackThumbnail({
         aria-label={t('查看第 {{value1}} 张照片', { value1: index + 1 })}
         aria-pressed={selected}
         tabIndex={selected ? 0 : -1}
-        title={asset?.displayName}
+        title={loaded?.displayName}
         onClick={() => onSelect(id)}
       >
-        {src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <IconPhoto size={20} />}
-        <span className={styles.number}>{index + 1}</span>
-        {asset?.photoMetadata && (
-          <span className={styles.version}>
-            {asset.photoMetadata.captureMetadataInherited ? t('已编辑') : t('原片')}
-          </span>
+        {loaded ? (
+          <ThumbnailImage asset={loaded} />
+        ) : visible || selected ? (
+          <RemoteThumbnail id={id} />
+        ) : (
+          <IconPhoto size={20} />
         )}
+        <span className={styles.number}>{index + 1}</span>
         {best && (
           <span className={styles.best} aria-label={t('当前主图')}>
             <IconStarFilled size={11} />
@@ -169,5 +152,45 @@ function StackThumbnail({
         )}
       </button>
     </li>
+  );
+});
+
+// Keep the button mounted and focused when a page supplies a missing member.
+// Only visible, unloaded entries need a React Query subscription.
+function RemoteThumbnail({ id }: { id: string }) {
+  const { ownerId, api } = useLibraryWorkspace();
+  const { data } = useQuery({
+    queryKey: stackAssetKey(ownerId, id),
+    queryFn: () => api.getEagleAsset(id),
+  });
+  return <ThumbnailImage asset={data} />;
+}
+
+function ThumbnailImage({ asset }: { asset?: EagleAssetListItem }) {
+  const thumbnail = asset?.renditions
+    .filter(
+      (row) =>
+        row.kind === 'THUMBNAIL' &&
+        row.revision === asset.mediaRevision &&
+        (!row.mimeType || row.mimeType.startsWith('image/')),
+    )
+    .sort((a, b) => (a.width ?? Infinity) - (b.width ?? Infinity))[0];
+  const src =
+    asset && thumbnail
+      ? getEagleRenditionContentUrl(asset.id, thumbnail.id, thumbnail.kind, 'PHOTO')
+      : undefined;
+  return (
+    <>
+      {src ? (
+        <img src={src} title={asset?.displayName} alt="" loading="lazy" draggable={false} />
+      ) : (
+        <IconPhoto size={20} />
+      )}
+      {asset?.photoMetadata && (
+        <span className={styles.version}>
+          {asset.photoMetadata.captureMetadataInherited ? t('已编辑') : t('原片')}
+        </span>
+      )}
+    </>
   );
 }

@@ -200,6 +200,10 @@ it('opens the clicked member with direct cover controls and no detail reads for 
     </QueryClientProvider>,
   );
   expect(screen.getByRole('dialog', { name: 'Second' })).toBeVisible();
+  // The viewer watches its active asset. An already loaded sibling needs no query.
+  expect(
+    client.getQueryCache().findAll({ queryKey: ['eagle', 'owner', 'PHOTO', 'stack-asset'] }),
+  ).toHaveLength(1);
   const choose = screen.getByRole('button', { name: '设为主图' });
   expect(choose.closest('details')).toBeNull();
   fireEvent.click(choose);

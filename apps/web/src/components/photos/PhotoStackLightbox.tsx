@@ -13,7 +13,14 @@ import {
 import { PhotoStackFilmstrip, stackAssetKey } from './PhotoStackFilmstrip';
 import { needsEagleImagePyramid } from '../eagle/eagle-media-sources';
 import { useCompactLayout } from '../../hooks/useCompactLayout';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLibraryWorkspace } from '../../lib/library-workspace';
 import type { EaglePhotoStack, EagleAssetListItem } from '../../lib/eagle-api';
@@ -80,10 +87,10 @@ export function PhotoStackLightbox({
     enabled: !!displayed && needsEagleImagePyramid(displayed.width, displayed.height),
     retry: false,
   });
-  const select = (id: string) => {
+  const select = useCallback((id: string) => {
     setError(null);
     setAssetId(id);
-  };
+  }, []);
   const move = (delta: number) => {
     setError(null);
     setAssetId(stack.assetIds[(index + delta + stack.assetIds.length) % stack.assetIds.length]);
