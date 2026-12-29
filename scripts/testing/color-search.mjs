@@ -16,7 +16,12 @@ import {
   COLOR_PALETTE_VERSION,
 } from '../../packages/library-core/dist/index.js';
 import { EagleService } from '../../apps/api/dist/eagle/eagle.service.js';
-import { colorScoreSql, deltaE2000Sql } from '../../apps/api/dist/eagle/eagle-color-sql.js';
+import {
+  colorScoreSql,
+  deltaE2000Sql,
+  targetDeltaE2000Sql,
+  withinDeltaE2000Sql,
+} from '../../apps/api/dist/eagle/eagle-color-sql.js';
 
 const name = `sekereagle-color-test-${randomUUID()}`;
 function run(cmd, args, options = {}) {
@@ -111,6 +116,38 @@ try {
       Math.abs(row.value - deltaE2000(a, b)) < 1e-9,
       JSON.stringify({ a, b, sql: row.value, js: deltaE2000(a, b) }),
     );
+  }
+  // Compare both the specialized distance and its conservative rejection
+  // against the reference, including exact and near-threshold lightness pairs.
+  for (const target of [
+    [50, 0, 0],
+    [100, 0, 0],
+    [54, 28, -42],
+  ]) {
+    const samples = [
+      ...pairs.map(([, sample]) => sample),
+      target,
+      ...[4.999, 5, 5.001, 19.999, 20, 20.001].map((delta) => [
+        target[0] - delta,
+        target[1],
+        target[2],
+      ]),
+    ];
+    const sample = [Prisma.sql`s.l`, Prisma.sql`s.x`, Prisma.sql`s.y`];
+    const rows = await db.$queryRaw(Prisma.sql`
+      SELECT ${targetDeltaE2000Sql(target, sample)} AS distance,
+             ${withinDeltaE2000Sql(target, sample, 5)} AS narrow,
+             ${withinDeltaE2000Sql(target, sample, 20)} AS broad
+      FROM unnest(${samples.map((s) => s[0])}::float8[],${samples.map((s) => s[1])}::float8[],
+                  ${samples.map((s) => s[2])}::float8[]) WITH ORDINALITY AS s(l,x,y,ord)
+      ORDER BY s.ord`);
+    assert.equal(rows.length, samples.length);
+    for (const [i, row] of rows.entries()) {
+      const expected = deltaE2000(target, samples[i]);
+      assert.ok(Math.abs(row.distance - expected) < 1e-9);
+      assert.equal(row.narrow, expected < 5);
+      assert.equal(row.broad, expected < 20);
+    }
   }
   const owner = randomUUID(),
     other = randomUUID();
@@ -240,7 +277,7 @@ try {
   const service = new EagleService(db, undefined, 'MATERIAL');
   // The set-based page must agree with the reference for both swatch positions,
   // without admitting private, stale, cross-owner or cross-library palettes.
-  for (const target of ['#0000ff', '#040404', '#dddddd', '#2e86ab']) {
+  for (const target of ['#0000ff', '#040404', '#dddddd', '#2e86ab', '#808080', '#ffffff']) {
     const page = await service.listAssets(owner, { limit: 100, color: target });
     const matches = ordinary.filter((row) => paletteColorScore(target, row.palette) !== null);
     assert.deepEqual(page.items.map((item) => item.id).sort(), matches.map((row) => row.id).sort());

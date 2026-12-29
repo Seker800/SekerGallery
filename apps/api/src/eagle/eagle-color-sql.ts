@@ -46,10 +46,47 @@ export function deltaE2000Sql(a: LabSql, b: LabSql): Prisma.Sql {
   ) SELECT sqrt(greatest(0,l*l+c*c+h*h+rt*c*h)) FROM terms)`;
 }
 
+/** For an achromatic target C'1 and ΔH' are zero, so hue and rotation
+ * vanish. Only lightness and the adjusted second chroma contribute. */
+export function targetDeltaE2000Sql(
+  target: ReturnType<typeof hexColorLab>,
+  sample: LabSql,
+): Prisma.Sql {
+  const [lightness, a, b] = target;
+  if (a !== 0 || b !== 0) return deltaE2000Sql(literalLab(target), sample);
+  const [l, x, y] = sample;
+  return Prisma.sql`(WITH neutral AS MATERIALIZED (
+    SELECT power((${lightness}::float8 + ${l})/2 - 50, 2) AS lm2,
+           power(sqrt(${x}*${x} + ${y}*${y})/2, 7) AS cm7
+  ), terms AS MATERIALIZED (
+    SELECT (${l} - ${lightness}::float8)/(1 + 0.015*lm2/sqrt(20+lm2)) AS dl,
+           sqrt(power(${x} * (1 + (1-sqrt(cm7/(cm7+6103515625)))/2), 2) + ${y}*${y}) AS cp
+    FROM neutral
+  ) SELECT sqrt(dl*dl + power(cp/(1+0.045*(cp/2)), 2)) FROM terms)`;
+}
+
+/** Conservative rejection before evaluating the trigonometric terms.
+ * The chroma/hue quadratic is non-negative and SL <= 1 + .015 |Lm-50|.
+ * For neutral targets C' >= C and C'/(1+.0225 C') increases with C'. */
+export function withinDeltaE2000Sql(
+  target: ReturnType<typeof hexColorLab>,
+  sample: LabSql,
+  limit: 5 | 20,
+): Prisma.Sql {
+  const [l, x, y] = sample;
+  const base = Prisma.sql`${target[0]}::float8`;
+  const outsideL = Prisma.sql`abs(${l}-${base}) > ${limit}*(1+0.015*abs((${l}+${base})/2-50))`;
+  const neutral = target[1] === 0 && target[2] === 0;
+  const outsideC = neutral
+    ? Prisma.sql` OR (${x}*${x}+${y}*${y}) > ${(limit / (1 - 0.0225 * limit)) ** 2}::float8`
+    : Prisma.empty;
+  return Prisma.sql`(CASE WHEN ${outsideL}${outsideC} THEN FALSE ELSE ${targetDeltaE2000Sql(target, sample)} < ${limit} END)`;
+}
+
 interface SqlColorSwatch {
   hex: Prisma.Sql;
   weight: Prisma.Sql;
-  d00: Prisma.Sql;
+  matches: Prisma.Sql;
   d76: Prisma.Sql;
 }
 /** The single SQL definition used by both set-based paging and scalar search probes. */
@@ -57,21 +94,22 @@ export function paletteScoreCaseSql(
   hex: string,
   first: SqlColorSwatch,
   second: SqlColorSwatch,
-  white00: Prisma.Sql,
+  firstIsWhite: Prisma.Sql,
 ): Prisma.Sql {
   return Prisma.sql`CASE
     WHEN ${first.weight}<0.25 THEN NULL
     WHEN lower(${first.hex})=${hex} OR lower(${second.hex})=${hex} THEN 0.01
-    WHEN ${first.weight}>0.33 AND ${first.d76}<70 AND ${first.d00}<20 THEN ${first.d76}
-    WHEN ${first.weight}>0.50 AND ${second.weight}>0.08 AND ${second.d76}<70 AND ${white00}<5 AND ${second.d00}<20 THEN ${second.d76}+5
-    WHEN ${second.weight}>0.33 AND ${second.d76}<70 AND ${second.d00}<20 THEN ${second.d76}
+    WHEN ${first.weight}>0.33 AND ${first.d76}<70 AND ${first.matches} THEN ${first.d76}
+    WHEN ${first.weight}>0.50 AND ${second.weight}>0.08 AND ${second.d76}<70 AND ${firstIsWhite} AND ${second.matches} THEN ${second.d76}+5
+    WHEN ${second.weight}>0.33 AND ${second.d76}<70 AND ${second.matches} THEN ${second.d76}
     ELSE NULL END`;
 }
 
 /** Both search paths join the same two ranked swatches as first and second. */
 export function joinedPaletteScoreSql(value: string): Prisma.Sql {
   const hex = normalizeHexColor(value),
-    target = literalLab(hexColorLab(hex));
+    lab = hexColorLab(hex),
+    target = literalLab(lab);
   const first = swatchLab('first'),
     second = swatchLab('second');
   const d1 = distance76(target, first),
@@ -81,16 +119,16 @@ export function joinedPaletteScoreSql(value: string): Prisma.Sql {
     {
       hex: Prisma.raw('first.hex'),
       weight: Prisma.raw('first.weight'),
-      d00: deltaE2000Sql(target, first),
+      matches: withinDeltaE2000Sql(lab, first, 20),
       d76: d1,
     },
     {
       hex: Prisma.raw('second.hex'),
       weight: Prisma.raw('second.weight'),
-      d00: deltaE2000Sql(target, second),
+      matches: withinDeltaE2000Sql(lab, second, 20),
       d76: d2,
     },
-    deltaE2000Sql(literalLab([100, 0, 0]), first),
+    withinDeltaE2000Sql([100, 0, 0], first, 5),
   );
 }
 
