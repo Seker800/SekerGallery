@@ -1,6 +1,6 @@
 # 现用运行状态与交接
 
-> 状态：现行 | 核验日期：2026-12-30（北京时间） | 对应提交：`b8023a54`（Web、API、独立执行进程、媒体 worker 和本机 Mac 客户端 0.1.13）
+> 状态：现行 | 核验日期：2026-12-30（北京时间） | 对应提交：`5f80efd5`（Web、API 和独立执行进程）、`8a378059`（网关计时）、`16b09a1a`（本机 Mac 0.1.14）、`b8023a54`（媒体 worker）
 >
 > 本文只记录现用部署事实与接手顺序。迁移过程、容量核对与取舍见
 > [2080 NAS 迁移计划](plans/migration-2080-nas-2026-11-30.md)。设计边界见 [architecture](../architecture.md)，
@@ -8,31 +8,41 @@
 
 ## 现用状态
 
-| 项目         | 当前值                                                                                                                                                                                                                                                                                                                      |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 图库入口     | `https://yuntai.design:8181`；**OpenWrt 路由器（192.168.31.1）上的 nginx 终止 TLS** → `192.168.31.175:8181`，**不再经过 YuntaiDesign**                                                                                                                                                                                      |
-| 聊天入口     | `https://yuntai.design:5173`；同一台路由器 nginx 终止 TLS → `192.168.31.89:8080`                                                                                                                                                                                                                                            |
-| 应用主机     | **2080nas**（192.168.31.175，i9-9900KF 8C/16T，31 GiB，1TB NVMe）                                                                                                                                                                                                                                                           |
-| 数据库       | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test`                                                                                                                                                                                                                                             |
-| 对象存储     | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000`                                                                                                                                                                                                                    |
-| 旧栈残留     | `.146` 上旧 compose 的应用容器均已 `Exited (0)`；**旧 PostgreSQL 已于 2026-11-30 21:58 停止且 `restart=no`，数据卷 `sekereagle-nas-staging_sekereagle_postgres` 保留**，仅作回滚快照（冻结在迁移时刻），不再运行                                                                                                            |
-| 应用镜像     | api、operations、library-reader、share-renderer 使用 `sekereagle/api:full-b8023a54`，web 使用 `sekereagle/web:full-b8023a54`，五项均 healthy。nas-media 使用 `sekereagle/worker:full-b8023a54`，已核验新进程心跳与任务清单。postgres 使用 `pgvector/pgvector:0.8.6-pg16`，gateway 与本地 minio 中继使用 `nginx:1.31-alpine` |
-| 容器         | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO）                                                                                                                                                                                     |
-| 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足）                                                                                                                                                                                                    |
-| 备份         | NAS 的 `maintenance/full-b8023a54/` 保存切换前配置 `compose.routeA.yml.before` 和数据库备份 `gallery.before.dump`。已用 pg_restore 读取目录并将全量 SQL 解压到空设备，未回写生产库。自动备份仍未恢复                                                                                                                        |
-| 向量服务     | **CUDA（2080 Ti，fp16，端口 11438）**；心跳 `embedding=READY`；Mac MLX 已停机并禁用开机启动，详见下文                                                                                                                                                                                                                       |
-| 媒体能力     | 语义搜索已恢复。2026-12-30 核验时视频转码关闭，任务清单未含人脸分析                                                                                                                                                                                                                                                         |
-| 计算节点     | Mac 与 Windows 均已退出图库；计算协调器不再运行                                                                                                                                                                                                                                                                             |
-| 证书         | ZeroSSL，`CN=yuntai.design`，有效期至 2027-02-24 23:59:59 UTC（2026-11-26 起）；自动续期在 `.89` 上由 `acme-sh-syno` 执行                                                                                                                                                                                                   |
-| 计数         | 从运行检查点读取，本文不维护动态值（本次迁移基线：MATERIAL 64,973、PHOTO 58,909、合计 133,117）                                                                                                                                                                                                                             |
+| 项目         | 当前值                                                                                                                                                                                                                                                                                                            |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 图库入口     | `https://yuntai.design:8181`；**OpenWrt 路由器（192.168.31.1）上的 nginx 终止 TLS** → `192.168.31.175:8181`，**不再经过 YuntaiDesign**                                                                                                                                                                            |
+| 聊天入口     | `https://yuntai.design:5173`；同一台路由器 nginx 终止 TLS → `192.168.31.89:8080`                                                                                                                                                                                                                                  |
+| 应用主机     | **2080nas**（192.168.31.175，i9-9900KF 8C/16T，31 GiB，1TB NVMe）                                                                                                                                                                                                                                                 |
+| 数据库       | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test`                                                                                                                                                                                                                                   |
+| 对象存储     | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000`                                                                                                                                                                                                          |
+| 旧栈残留     | `.146` 上旧 compose 的应用容器均已 `Exited (0)`；**旧 PostgreSQL 已于 2026-11-30 21:58 停止且 `restart=no`，数据卷 `sekereagle-nas-staging_sekereagle_postgres` 保留**，仅作回滚快照（冻结在迁移时刻），不再运行                                                                                                  |
+| 应用镜像     | api、operations、library-reader、share-renderer 使用 `sekereagle/api:nav-5f80efd5`，web 使用 `sekereagle/web:nav-5f80efd5`，五项均 healthy。nas-media 使用 `sekereagle/worker:full-b8023a54`，本轮未重启媒体进程。postgres 使用 `pgvector/pgvector:0.8.6-pg16`，gateway 与本地 minio 中继使用 `nginx:1.31-alpine` |
+| 容器         | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO）                                                                                                                                                                           |
+| 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足）                                                                                                                                                                                          |
+| 备份         | NAS 的 `maintenance/nav-5f80efd5/` 保存切换前配置 `compose.routeA.yml.before`、`nginx.before` 和数据库备份 `gallery.before.dump`。已用 pg_restore 读取目录并将全量 SQL 解压到空设备，未回写生产库。自动备份仍未恢复                                                                                               |
+| 向量服务     | **CUDA（2080 Ti，fp16，端口 11438）**；心跳 `embedding=READY`；Mac MLX 已停机并禁用开机启动，详见下文                                                                                                                                                                                                             |
+| 媒体能力     | 语义搜索已恢复。2026-12-30 核验时视频转码关闭，任务清单未含人脸分析                                                                                                                                                                                                                                               |
+| 计算节点     | Mac 与 Windows 均已退出图库；计算协调器不再运行                                                                                                                                                                                                                                                                   |
+| 证书         | ZeroSSL，`CN=yuntai.design`，有效期至 2027-02-24 23:59:59 UTC（2026-11-26 起）；自动续期在 `.89` 上由 `acme-sh-syno` 执行                                                                                                                                                                                         |
+| 计数         | 从运行检查点读取，本文不维护动态值（本次迁移基线：MATERIAL 64,973、PHOTO 58,909、合计 133,117）                                                                                                                                                                                                                   |
 
 正式入口的 88 个 Web 文件与构建逐字节一致。就绪探针返回 200，匿名资源请求返回 401。API 成品镜像的隔离迁移、独立执行器和读取服务重启验收通过。生产迁移 `20261230020000_photo_person_representative` 已完成，索引有效。回退应用可恢复备份配置并重建原服务，保留向后兼容的索引。导入与交互的隔离测试见[任务中心验证](history/reviews/task-center-2026-12-29.md)和[图库交互验证](history/reviews/library-interaction-performance-2026-12-29.md)。
 
+## 常用操作耗时
+
+网关在原有日志之外写入固定分类、HTTP 方法、状态码和请求秒数。计时行不含账号、IP、路径、游标、搜索词或请求正文。以部署时刻为起点，按实际留存窗口汇总，容器现有日志轮转为每份 20 MB、共三份。仅传回计时行，在仓库根目录运行以下命令。
+
+```sh
+ssh 2080nas 'docker logs --since 48h sekereagle-nas-staging-gateway-1 2>/dev/null | grep "^gallery_timing "' | node scripts/performance/gallery-timing.mjs
+```
+
+按累计耗时排序，按类型、方法和状态码分别查看样本数、中位数、P95、超过 500 毫秒和超过 1 秒的次数。累计耗时包含并行请求，不能直接相加推断用户等待。首屏与带游标请求分开，翻页包含后台重读。操作提交和状态回执也分别计时。该数据反映网关收到请求至发完响应的时间，无法观测本地缓存命中、客户端绘制或单独识别收藏。不得用小样本 P95 代替实际交互体验。回退计时配置时将备份 nginx.before 的内容写回挂载文件，执行 nginx -t 通过后再热重载。
+
 ## 本机 Mac 桌面端
 
-`/Applications/SekerGallery.app` 运行 arm64 0.1.13，使用本机临时签名。已核验应用签名和启动，重启后网关记录桌面端身份与素材列表请求返回 200。`Contents/Resources/app.asar` 的 SHA-256 为 `b9a9667e3d268387d341560432ea7f1dbf967058f4269798d850738c26eb40ce`。未发布公开安装包。
+`/Applications/SekerGallery.app` 运行 arm64 0.1.14，使用本机临时签名。已核验应用签名和启动，重启后网关记录桌面端身份与素材列表请求返回 200。`Contents/Resources/app.asar` 的 SHA-256 为 `135a38882592c63e674a65c4c912387ea48977f7197fc7500ace265f189a11cc`。未发布公开安装包。
 
-可回退的应用保存在 `~/SekerEagle-client-backups/SekerGallery-0.1.12-before-b8023a54.app`，已核验签名和原包一致性。回退时先正常退出，再替换应用包，保留用户配置和本机原件目录。
+可回退的应用保存在 `~/SekerEagle-client-backups/SekerGallery-0.1.13-before-16b09a1a.app`，已核验签名和原包一致性。回退时先正常退出，再替换应用包，保留用户配置和本机原件目录。
 
 ## 网页编辑器关闭确认移除（2026-12-06）
 
