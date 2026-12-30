@@ -38,7 +38,7 @@ export class CaptureQueue {
   private readonly notified = new Set<string>();
   private readonly writing = new Set<string>();
   private readonly uploading = new Set<CaptureMime>();
-  private readonly retryAfter = new Map<string, number>();
+  private readonly retries = new Map<string, { at: number; pendingDelay: number }>();
 
   constructor(
     readonly directory: string,
@@ -374,9 +374,9 @@ export class CaptureQueue {
     );
     if (!jobs.length || this.closed) return;
     const now = Date.now();
-    const due = jobs.filter((job) => (this.retryAfter.get(job.id) ?? 0) <= now);
+    const due = jobs.filter((job) => (this.retries.get(job.id)?.at ?? 0) <= now);
     const nextRetry = jobs.reduce((earliest, job) => {
-      const time = this.retryAfter.get(job.id) ?? 0;
+      const time = this.retries.get(job.id)?.at ?? 0;
       return time > now ? Math.min(earliest, time) : earliest;
     }, Number.POSITIVE_INFINITY);
     this.schedule(nextRetry);
@@ -413,11 +413,16 @@ export class CaptureQueue {
       if (result !== 'pending') {
         job.assetId = result.assetId;
         this.notified.delete(job.id);
-        this.retryAfter.delete(job.id);
+        this.retries.delete(job.id);
         await this.update(job);
-      } else this.retryAfter.set(job.id, Date.now() + 15_000);
+      } else {
+        // Confirm quick captures promptly, then back off while long recordings finalize.
+        const previous = this.retries.get(job.id)?.pendingDelay ?? 0;
+        const pendingDelay = previous ? Math.min(previous * 2, 15_000) : 1_000;
+        this.retries.set(job.id, { at: Date.now() + pendingDelay, pendingDelay });
+      }
     } catch {
-      this.retryAfter.set(job.id, Date.now() + 60_000);
+      this.retries.set(job.id, { at: Date.now() + 60_000, pendingDelay: 0 });
       if (!this.notified.has(job.id)) {
         this.notified.add(job.id);
         this.notify('retry');

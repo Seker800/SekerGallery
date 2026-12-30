@@ -76,7 +76,6 @@ export async function uploadCapture(
 ): Promise<UploadResult> {
   const { origin, cookie } = credentials;
   const api = (path: string, body?: unknown) => request(origin, cookie, uploadPath + path, body);
-  const file = await openAsBlob(filePath);
   let session = item.session;
   if (session) {
     if (!validSession(session)) throw new Error('无效的截录屏上传记录。');
@@ -100,6 +99,7 @@ export async function uploadCapture(
       }
     }
   }
+  const file = await openAsBlob(filePath);
   const resumed = !!session;
   if (!session) {
     let contentSha256 = item.contentSha256;

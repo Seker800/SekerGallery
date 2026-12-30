@@ -42,3 +42,37 @@ it('delivers an image while a video upload is still waiting on the network', asy
     await rm(dir, { recursive: true });
   }
 });
+
+it('checks early, backs off pending receipts, and keeps the error cooldown', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'capture-receipts-test-'));
+  const identity = { deploymentId: 'deployment', ownerId: 'owner' };
+  const queue = new CaptureQueue(
+    dir,
+    async () => ({ identity, origin: 'http://localhost', cookie: 'test' }),
+    () => {},
+  );
+  const upload = vi.mocked(uploadCapture).mockReset().mockResolvedValue('pending');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    const shot = await queue.create({ identity }, 'image/png');
+    await shot.append(Buffer.of(2));
+    await shot.finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(upload).toHaveBeenCalledTimes(1);
+    for (const delay of [1000, 2000, 4000, 8000, 15000, 15000, 60000, 1000]) {
+      const count = upload.mock.calls.length;
+      if (count === 6) upload.mockRejectedValueOnce(new Error('offline'));
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(upload).toHaveBeenCalledTimes(count);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(upload).toHaveBeenCalledTimes(count + 1);
+    }
+    queue.stop();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(upload).toHaveBeenCalledTimes(9);
+  } finally {
+    queue.stop();
+    vi.useRealTimers();
+    await rm(dir, { recursive: true });
+  }
+});
