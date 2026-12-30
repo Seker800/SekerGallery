@@ -546,27 +546,47 @@ export class EagleService {
       matchIds?: (ids: string[]) => Promise<string[]>;
     },
   ) {
-    const [items, photoStacks] = await Promise.all([
+    const [items, stacks] = await Promise.all([
       this.withLivePhotoMotions(ownerId, rows, includePrivate),
       this.libraryMode === 'PHOTO' && !trash
-        ? this.readPhotoStacks(
+        ? this.readPhotoStackMembers(
             ownerId,
             rows.map(({ id }) => id),
             where,
-            includePrivate,
             matchIds,
           )
         : null,
     ]);
-    return { items, ...(photoStacks ? { photoStacks } : {}) };
+    if (!stacks?.length) return { items, ...(stacks ? { photoStacks: [] } : {}) };
+
+    // Reuse only items returned by this exact authorized page. Off-page covers
+    // must satisfy the same owner, visibility, and filter predicates.
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const missing = [...new Set(stacks.map((stack) => stack.bestAssetId))].filter(
+      (id) => !byId.has(id),
+    );
+    if (missing.length) {
+      const covers = await findSearchAssets(this.prisma, {
+        where: {
+          AND: [where, { ownerId, libraryMode: 'PHOTO', id: { in: missing } }],
+        },
+        include: assetListInclude,
+      });
+      for (const cover of await this.withLivePhotoMotions(ownerId, covers, includePrivate))
+        byId.set(cover.id, cover);
+    }
+    const photoStacks = stacks.flatMap((stack) => {
+      const cover = byId.get(stack.bestAssetId);
+      return cover ? [{ ...stack, cover }] : [];
+    });
+    return { items, photoStacks };
   }
 
   /** Page-local stack projection; cover and membership obey the exact same query as the grid. */
-  private async readPhotoStacks(
+  private async readPhotoStackMembers(
     ownerId: string,
     assetIds: string[],
     queryWhere: AssetSearchWhere,
-    includePrivate = false,
     matchIds?: (ids: string[]) => Promise<string[]>,
   ) {
     if (!assetIds.length) return [];
@@ -665,25 +685,7 @@ export class EagleService {
           bestAssetId: cover?.assetId ?? group.members[0]!.assetId,
         };
       });
-    if (!stacks.length) return [];
-    const covers = await findSearchAssets(this.prisma, {
-      where: {
-        AND: [
-          queryWhere,
-          {
-            ownerId,
-            libraryMode: 'PHOTO',
-            id: { in: stacks.map(({ bestAssetId }) => bestAssetId) },
-          },
-        ],
-      },
-      include: assetListInclude,
-    });
-    const coverRows = await this.withLivePhotoMotions(ownerId, covers, includePrivate);
-    return stacks.flatMap((stack) => {
-      const cover = coverRows.find(({ id }) => id === stack.bestAssetId);
-      return cover ? [{ ...stack, cover }] : [];
-    });
+    return stacks;
   }
 
   private async listRankedSearchAssets(

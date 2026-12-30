@@ -178,13 +178,13 @@ export class PhotoManagementService {
     const months = new Map<string, { month: string; count: number; cursor: string }>();
     for (const day of days) {
       const month = day.date.slice(0, 7);
-      const boundary = zonedNextMonthStart(month, timeZone);
-      if (!boundary) throw new BadRequestException('时区无效。');
       const existing = months.get(month);
       if (existing) {
         existing.count += day.count;
         continue;
       }
+      const boundary = zonedNextMonthStart(month, timeZone);
+      if (!boundary) throw new BadRequestException('时区无效。');
       months.set(month, {
         month,
         count: day.count,

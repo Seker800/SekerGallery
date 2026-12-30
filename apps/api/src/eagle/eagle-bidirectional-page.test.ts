@@ -117,9 +117,16 @@ test('photo stack projection reports whether the group contains an edited copy',
       },
     ],
   };
+  const reads: unknown[] = [];
+  let page = rows;
   const service = new EagleService(
     {
-      eagleAsset: { findMany: async () => rows },
+      eagleAsset: {
+        findMany: async (input: unknown) => {
+          reads.push(input);
+          return reads.length === 1 ? page : [];
+        },
+      },
       eaglePhotoGroup: { findMany: async () => [group] },
     } as never,
     undefined,
@@ -128,6 +135,20 @@ test('photo stack projection reports whether the group contains an edited copy',
   const result = await service.listAssets('owner', { limit: 2 });
   assert.equal(result.photoStacks?.[0]?.hasEditedMember, true);
   assert.equal(result.photoStacks?.[0]?.bestAssetId, 'a');
+  assert.equal(result.photoStacks?.[0]?.cover, result.items[0]);
+  assert.equal(reads.length, 1);
+
+  // A cover outside this page that is no longer visible must not be synthesized.
+  reads.length = 0;
+  page = rows.slice(1);
+  const withoutCover = await service.listAssets('owner', { limit: 2 });
+  assert.deepEqual(withoutCover.photoStacks, []);
+  assert.equal(reads.length, 2);
+  const fallback = JSON.stringify(reads[1]);
+  assert.match(fallback, /"ownerId":"owner"/);
+  assert.match(fallback, /"libraryMode":"PHOTO"/);
+  assert.match(fallback, /"isPrivate":false/);
+  assert.match(fallback, /"id":\{"in":\["a"\]\}/);
 });
 
 test('timeline seek and offset windows expose a NEWER previous cursor', async () => {

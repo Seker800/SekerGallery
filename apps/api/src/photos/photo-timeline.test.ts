@@ -71,3 +71,34 @@ test('added-time timeline groups months by libraryAddedAt and binds the cursor t
   assert.equal(decoded.libraryAddedAt.toISOString(), '2025-01-01T00:00:00.000Z');
   assert.throws(() => decodeEagleAssetCursor(result.months[0]!.cursor, scope, 'CAPTURED_AT'));
 });
+
+test('monthly cursors retain the local boundary across DST and reject invalid zones before reading', async () => {
+  const queries: Array<{ text: string; values: unknown[] }> = [];
+  const service = new PhotoManagementService({
+    $queryRaw: async (query: { text: string; values: unknown[] }) => {
+      queries.push(query);
+      return ['2024-03-31', '2024-03-01', '2024-02-29'].map((day) => ({
+        day,
+        boundary: new Date(day),
+        count: 1n,
+      }));
+    },
+  } as never);
+  await assert.rejects(service.timeline('owner-1', false, 'CAPTURED_AT', 'Invalid/Zone'));
+  assert.equal(queries.length, 0);
+  const { months } = await service.timeline('owner-1', false, 'CAPTURED_AT', 'America/New_York');
+  assert.equal(queries.length, 1);
+  const scope = { ownerId: 'owner-1', libraryMode: 'PHOTO' as const };
+  assert.deepEqual(
+    months.map(({ cursor, count }) => [
+      count,
+      decodeEagleAssetCursor(cursor, scope, 'CAPTURED_AT').libraryAddedAt.toISOString(),
+    ]),
+    [
+      [2, '2024-04-01T04:00:00.000Z'],
+      [1, '2024-03-01T05:00:00.000Z'],
+    ],
+  );
+  for (const { cursor } of months)
+    assert.throws(() => decodeEagleAssetCursor(cursor, { ...scope, ownerId: 'other' }));
+});
