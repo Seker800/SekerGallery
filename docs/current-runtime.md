@@ -1,6 +1,6 @@
 # 现用运行状态与交接
 
-> 状态：现行 | 核验日期：2026-12-29（北京时间） | 对应提交：`2d16bf55`（Web、API、独立执行进程、媒体 worker 和本机 Mac 客户端 0.1.12）
+> 状态：现行 | 核验日期：2026-12-30（北京时间） | 对应提交：`b8023a54`（Web、API、独立执行进程、媒体 worker 和本机 Mac 客户端 0.1.13）
 >
 > 本文只记录现用部署事实与接手顺序。迁移过程、容量核对与取舍见
 > [2080 NAS 迁移计划](plans/migration-2080-nas-2026-11-30.md)。设计边界见 [architecture](../architecture.md)，
@@ -16,23 +16,23 @@
 | 数据库       | 本机命名卷 `sekereagle-nas-staging_sekereagle_postgres`，库名 `sekereagle_test`                                                                                                                                                                                                                                             |
 | 对象存储     | **群晖 SekerDesign**（192.168.31.146）的 MinIO，经 `sekereagle-minio-relay` 发布到 `192.168.31.146:9000`                                                                                                                                                                                                                    |
 | 旧栈残留     | `.146` 上旧 compose 的应用容器均已 `Exited (0)`；**旧 PostgreSQL 已于 2026-11-30 21:58 停止且 `restart=no`，数据卷 `sekereagle-nas-staging_sekereagle_postgres` 保留**，仅作回滚快照（冻结在迁移时刻），不再运行                                                                                                            |
-| 应用镜像     | api、operations、library-reader、share-renderer 使用 `sekereagle/api:full-2d16bf55`，web 使用 `sekereagle/web:full-2d16bf55`，五项均 healthy。nas-media 使用 `sekereagle/worker:full-2d16bf55`，已核验新进程心跳与任务清单。postgres 使用 `pgvector/pgvector:0.8.6-pg16`，gateway 与本地 minio 中继使用 `nginx:1.31-alpine` |
+| 应用镜像     | api、operations、library-reader、share-renderer 使用 `sekereagle/api:full-b8023a54`，web 使用 `sekereagle/web:full-b8023a54`，五项均 healthy。nas-media 使用 `sekereagle/worker:full-b8023a54`，已核验新进程心跳与任务清单。postgres 使用 `pgvector/pgvector:0.8.6-pg16`，gateway 与本地 minio 中继使用 `nginx:1.31-alpine` |
 | 容器         | 新机 9 个：api、operations、library-reader、share-renderer、web、gateway、nas-media、postgres、minio（本地 TCP 中继，转发到群晖 MinIO）                                                                                                                                                                                     |
 | 批量操作内存 | operations 容器上限 1 GiB（2026-11-30 由 768 MiB 调高；调高前实测常驻 681.8 MiB／768 MiB＝88.78%，主机 31 GiB 余量充足）                                                                                                                                                                                                    |
-| 备份         | NAS 的 `maintenance/full-2d16bf55/` 保存切换前配置 `compose.routeA.yml.before` 和数据库备份 `gallery.before.dump`。已用 pg_restore 读取目录并将全量 SQL 解压到空设备，未回写生产库。自动备份仍未恢复                                                                                                                        |
+| 备份         | NAS 的 `maintenance/full-b8023a54/` 保存切换前配置 `compose.routeA.yml.before` 和数据库备份 `gallery.before.dump`。已用 pg_restore 读取目录并将全量 SQL 解压到空设备，未回写生产库。自动备份仍未恢复                                                                                                                        |
 | 向量服务     | **CUDA（2080 Ti，fp16，端口 11438）**；心跳 `embedding=READY`；Mac MLX 已停机并禁用开机启动，详见下文                                                                                                                                                                                                                       |
-| 媒体能力     | 语义搜索已恢复。2026-12-29 核验时视频转码关闭，任务清单未含人脸分析                                                                                                                                                                                                                                                         |
+| 媒体能力     | 语义搜索已恢复。2026-12-30 核验时视频转码关闭，任务清单未含人脸分析                                                                                                                                                                                                                                                         |
 | 计算节点     | Mac 与 Windows 均已退出图库；计算协调器不再运行                                                                                                                                                                                                                                                                             |
 | 证书         | ZeroSSL，`CN=yuntai.design`，有效期至 2027-02-24 23:59:59 UTC（2026-11-26 起）；自动续期在 `.89` 上由 `acme-sh-syno` 执行                                                                                                                                                                                                   |
 | 计数         | 从运行检查点读取，本文不维护动态值（本次迁移基线：MATERIAL 64,973、PHOTO 58,909、合计 133,117）                                                                                                                                                                                                                             |
 
-正式入口的 88 个 Web 文件与构建逐字节一致。就绪探针返回 200，匿名资源请求返回 401。API 成品镜像的隔离迁移、独立执行器和读取服务重启验收通过。生产未执行迁移。导入与交互的隔离测试见[任务中心验证](history/reviews/task-center-2026-12-29.md)和[图库交互验证](history/reviews/library-interaction-performance-2026-12-29.md)。
+正式入口的 88 个 Web 文件与构建逐字节一致。就绪探针返回 200，匿名资源请求返回 401。API 成品镜像的隔离迁移、独立执行器和读取服务重启验收通过。生产迁移 `20261230020000_photo_person_representative` 已完成，索引有效。回退应用可恢复备份配置并重建原服务，保留向后兼容的索引。导入与交互的隔离测试见[任务中心验证](history/reviews/task-center-2026-12-29.md)和[图库交互验证](history/reviews/library-interaction-performance-2026-12-29.md)。
 
 ## 本机 Mac 桌面端
 
-`/Applications/SekerGallery.app` 运行 arm64 0.1.12，使用本机临时签名。已核验签名、外网连接、登录状态、素材列表和任务进度入口。正式环境的面板展开和失败组跳转在 Chrome 验证。`Contents/Resources/app.asar` 的 SHA-256 为 `dfed845d4e9ffebd7925a5978ada20f519ef25bd708acac90481cb78b04a8b7b`。未发布公开安装包。
+`/Applications/SekerGallery.app` 运行 arm64 0.1.13，使用本机临时签名。已核验应用签名和启动，重启后网关记录桌面端身份与素材列表请求返回 200。`Contents/Resources/app.asar` 的 SHA-256 为 `b9a9667e3d268387d341560432ea7f1dbf967058f4269798d850738c26eb40ce`。未发布公开安装包。
 
-可回退的应用保存在 `~/SekerEagle-client-backups/SekerGallery-0.1.11-20261229-before-2d16bf55.app`，已核验签名和原包一致性。回退时先正常退出，再替换应用包，保留用户配置和本机原件目录。
+可回退的应用保存在 `~/SekerEagle-client-backups/SekerGallery-0.1.12-before-b8023a54.app`，已核验签名和原包一致性。回退时先正常退出，再替换应用包，保留用户配置和本机原件目录。
 
 ## 网页编辑器关闭确认移除（2026-12-06）
 

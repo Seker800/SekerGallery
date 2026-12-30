@@ -1,6 +1,6 @@
 # SekerGallery desktop client
 
-> 状态：现行 | 核验日期：2026-12-29 | 对应提交：`2d16bf55`，本机 Mac arm64 0.1.12
+> 状态：现行 | 核验日期：2026-12-30 | 对应提交：`b8023a54`，本机 Mac arm64 0.1.13
 
 ## 2026-11-02 paired production release: client 0.1.9
 
