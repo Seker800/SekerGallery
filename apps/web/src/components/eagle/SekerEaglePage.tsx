@@ -139,6 +139,7 @@ import {
 } from './EaglePhotoEditing';
 import { EagleImageViewer, preloadEagleImageViewer } from './EagleImageViewer';
 import { useEagleAssetLocation, useEagleAssetLocationFocus } from './useEagleAssetLocation';
+import { libraryGridPageSize, LIBRARY_INITIAL_PAGE_SIZE } from './library-grid-page';
 import { useEagleAssetViewport } from './eagle-asset-viewport';
 import { CachedEagleAssetThumbnail } from './EagleAssetThumbnail';
 import {
@@ -273,7 +274,6 @@ function EagleWorkspaceNavigation({
     </header>
   );
 }
-const EAGLE_PAGE_SIZE = 40;
 const ASSET_LIST_STALE_TIME_MS = 5 * 60000;
 const ASSET_LIST_GC_TIME_MS = 30 * 60000;
 function formatBytes(value: number): string {
@@ -504,7 +504,7 @@ export function SekerEaglePage({
     sort:
       libraryMode === 'PHOTO' && !relevanceOrder && libraryView !== 'TRASH' ? photoSort : undefined,
     cursor: browserCursor || undefined,
-    limit: EAGLE_PAGE_SIZE,
+    limit: LIBRARY_INITIAL_PAGE_SIZE,
     search: deferredSearch || undefined,
     rules: appliedFilterCount ? filterQuery : undefined,
     smartFolderId: activeSmartFolderId ?? undefined,
@@ -542,7 +542,11 @@ export function SekerEaglePage({
       if (baseline) await baseline;
       signal.throwIfAborted();
       const membershipRevision = workspaceCache.operations.getSnapshot();
-      const pageFilters = { ...assetFilters, cursor: pageParam || undefined };
+      const pageFilters = {
+        ...assetFilters,
+        cursor: pageParam || undefined,
+        limit: libraryGridPageSize(pageParam, hasAssetLocation && !browserCursor),
+      };
       const page =
         libraryView === 'TRASH'
           ? await listEagleTrash(pageFilters, signal)
