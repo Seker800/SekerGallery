@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { EagleFavoriteButton, setLibraryFavorite } from './EagleFavoriteButton';
@@ -110,4 +110,53 @@ it('does not create a tag while removing or attach a private tag', async () => {
   api.getEaglePrivacySettings.mockResolvedValue({ tagIds: ['favorite'] });
   await expect(setLibraryFavorite(api, ['one'], true)).rejects.toThrow('私密');
   expect(api.batchChangeEagleManualTags).not.toHaveBeenCalled();
+});
+
+it('previews one favorite immediately, ignores double clicks and rolls back a rejected receipt', async () => {
+  const client = new QueryClient();
+  const { observeAcceptedOperation } = await import('../../lib/accepted-operation');
+  const { getEagleWorkspaceCache } = await import('./eagle-workspace-cache');
+  const operations = getEagleWorkspaceCache(client, 'owner', 'PHOTO').operations;
+  const receipt = {
+    id: 'command',
+    kind: 'METADATA_COMMAND',
+    commandType: 'ASSET_TAGS',
+    libraryMode: 'PHOTO',
+    total: 1,
+    queued: 1,
+    running: 0,
+    completed: 0,
+    failed: 0,
+    cancelled: 0,
+    state: 'QUEUED',
+    errors: [],
+  };
+  api.batchChangeEagleManualTags.mockImplementationOnce(async () => {
+    observeAcceptedOperation(client, 'owner', 'PHOTO', receipt, ['two']);
+    return receipt;
+  });
+  show([assets[1]!], client);
+  const button = screen.getByRole('menuitem');
+  fireEvent.click(button);
+  expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect(button).toHaveAttribute('aria-busy', 'true');
+  await waitFor(() => expect(operations.get('command')?.noticeAction).toBe('favorite'));
+  fireEvent.click(button);
+  expect(button).toBeDisabled();
+  expect(api.batchChangeEagleManualTags).toHaveBeenCalledTimes(1);
+  act(() => operations.reject('command', 'rejected'));
+  expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(button).not.toBeDisabled();
+  client.clear();
+});
+
+it('restores the heart when removing a single favorite is refused', async () => {
+  api.batchChangeEagleManualTags.mockRejectedValueOnce(new Error('offline'));
+  show([assets[0]!]);
+  const button = screen.getByRole('menuitem');
+  fireEvent.click(button);
+  expect(button).toHaveAttribute('aria-pressed', 'false');
+  await screen.findByRole('alert');
+  expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect(button).not.toBeDisabled();
 });

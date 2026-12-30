@@ -1,6 +1,6 @@
 import { getEagleWorkspaceCache } from './eagle-workspace-cache';
 import { isAcceptedOperation } from '../../lib/accepted-operation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { IconHeart, IconHeartFilled } from '@tabler/icons-react';
 import { t, tForLocale } from '../../i18n';
@@ -108,12 +108,22 @@ function FavoriteButton({
   const changeFavorite = useLibraryFavoriteCommand();
   const partial = assetIds.length !== assets.length;
   const allFavorite = !partial && assets.length > 0 && assets.every(isLibraryFavorite);
-  const [favorite, setFavorite] = useState(allFavorite);
-  const [pending, setPending] = useState(false);
+  const { ownerId, libraryMode } = useLibraryWorkspace();
+  const operations = getEagleWorkspaceCache(useQueryClient(), ownerId, libraryMode).operations;
+  const [confirmed, setConfirmed] = useState(allFavorite);
+  const [submitting, setSubmitting] = useState(false);
+  const [intent, setIntent] = useState<{ enabled: boolean; receipt?: string }>();
+  // An accepted write still needs its receipt. Preview only the current button,
+  // never cached tags or membership. Reconciliation publishes facts before finish.
+  const waiting = useSyncExternalStore(operations.subscribe, () =>
+    intent?.receipt ? Boolean(operations.get(intent.receipt)?.pending) : false,
+  );
+  const pending = submitting || waiting;
+  const favorite = intent ? (pending ? intent.enabled : allFavorite) : confirmed;
   const [error, setError] = useState('');
   const locked = useRef(false);
   const alive = useRef(true);
-  useEffect(() => setFavorite(allFavorite), [allFavorite]);
+  useEffect(() => setConfirmed(allFavorite), [allFavorite]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -121,20 +131,30 @@ function FavoriteButton({
     };
   }, []);
   const toggle = async () => {
-    if (locked.current || disabled) return;
+    if (locked.current || disabled || pending) return;
     locked.current = true;
-    setPending(true);
+    const enabled = !favorite;
+    const single = assetIds.length === 1 && !partial;
+    if (single) setIntent({ enabled });
+    setSubmitting(true);
     setError('');
     try {
-      const result = await changeFavorite(assetIds, !favorite);
-      if (alive.current) onApplied?.();
-      if (isAcceptedOperation(result)) return;
-      if (alive.current) setFavorite(!favorite);
+      const result = await changeFavorite(assetIds, enabled);
+      if (!alive.current) return;
+      if (isAcceptedOperation(result)) {
+        if (single) setIntent({ enabled, receipt: result.id });
+      } else {
+        setConfirmed(enabled);
+        setIntent(undefined);
+      }
+      onApplied?.();
     } catch (reason) {
-      if (alive.current) setError(reason instanceof Error ? reason.message : t('操作失败'));
+      if (!alive.current) return;
+      setIntent(undefined);
+      setError(reason instanceof Error ? reason.message : t('操作失败'));
     } finally {
       locked.current = false;
-      if (alive.current) setPending(false);
+      if (alive.current) setSubmitting(false);
     }
   };
   return (
@@ -143,6 +163,7 @@ function FavoriteButton({
         type="button"
         role={role}
         aria-pressed={favorite}
+        aria-busy={pending}
         title={iconOnly ? undefined : t('使用收藏标签')}
         disabled={disabled || pending || !assetIds.length}
         onClick={() => void toggle()}
