@@ -1,10 +1,16 @@
-import { LIBRARY_MODES, LIBRARY_ROUTE, libraryModeForRoute } from '@sekereagle/library-core';
+import {
+  LIBRARY_MODES,
+  LIBRARY_ROUTE,
+  libraryModeForRoute,
+  type LibraryMode,
+} from '@sekereagle/library-core';
 import type { AuthenticatedIdentity } from './authenticated-owner';
 import type { DesktopMediaIdentity } from '../shared/media-identity';
 import { isLibraryReadPath, type LibraryReadResponse } from '../shared/library-read';
 
 type Rendition = { kind: string; bytes: number; contentType: string };
 type Projection = {
+  mode: LibraryMode;
   sequence: number;
   renditions: Map<string, Rendition>;
   capture?: { mimeType: 'image/png' | 'video/mp4'; byteSize: number };
@@ -28,7 +34,7 @@ const record = (value: unknown): Record<string, unknown> | null =>
 export class MediaSnapshotAuthorization {
   private generation = 0;
   private sequence = 0;
-  private changes: string | null = null;
+  private changes: { epoch: string; revisions: Map<LibraryMode, string> } | null = null;
   private readonly assets = new Map<string, Projection>();
   private readonly maxEntries: number;
   constructor(
@@ -146,7 +152,7 @@ export class MediaSnapshotAuthorization {
   private observeChanges(value: unknown): void {
     const body = record(value),
       scopes = record(body?.scopes);
-    const revisions: unknown[] = [body?.epoch];
+    const revisions = new Map<LibraryMode, string>();
     if (typeof body?.epoch !== 'string') {
       this.reset();
       return;
@@ -154,17 +160,37 @@ export class MediaSnapshotAuthorization {
     for (const mode of LIBRARY_MODES) {
       const scope = record(scopes?.[mode]);
       if (!scope && (mode === 'WORKS' || mode === 'TEMPORARY')) continue;
+      const values: string[] = [];
       for (const kind of ['ASSETS', 'LABELS', 'PEOPLE']) {
         if (typeof scope?.[kind] !== 'string') {
           this.reset();
           return;
         }
-        revisions.push(scope[kind]);
+        values.push(scope[kind]);
+      }
+      revisions.set(mode, JSON.stringify(values));
+    }
+    const previous = this.changes;
+    if (
+      !previous ||
+      previous.epoch !== body.epoch ||
+      previous.revisions.size !== revisions.size ||
+      [...previous.revisions.keys()].some((mode) => !revisions.has(mode))
+    ) {
+      this.invalidateProjections();
+    } else {
+      const changed = new Set(
+        LIBRARY_MODES.filter((mode) => previous.revisions.get(mode) !== revisions.get(mode)),
+      );
+      if (changed.size) {
+        // Fence older reads, but retain authenticated evidence for unchanged libraries.
+        this.generation++;
+        for (const [key, projection] of this.assets)
+          if (changed.has(projection.mode) || !revisions.has(projection.mode))
+            this.assets.delete(key);
       }
     }
-    const next = JSON.stringify(revisions);
-    if (next !== this.changes) this.invalidateProjections();
-    this.changes = next;
+    this.changes = { epoch: body.epoch, revisions };
   }
 
   private observePyramid(
@@ -196,7 +222,7 @@ export class MediaSnapshotAuthorization {
     const key = this.key(identity, mode, assetId);
     const previous = this.assets.get(key);
     if (previous && previous.sequence > sequence) return;
-    const projection: Projection = previous ?? { sequence, renditions: new Map() };
+    const projection: Projection = previous ?? { mode, sequence, renditions: new Map() };
     projection.sequence = sequence;
     const revision =
       typeof reportedRevision === 'number' ? reportedRevision : previous?.mediaRevision;
@@ -268,6 +294,7 @@ export class MediaSnapshotAuthorization {
           : undefined;
       this.assets.delete(key);
       this.assets.set(key, {
+        mode,
         sequence,
         renditions,
         ...(eligible &&

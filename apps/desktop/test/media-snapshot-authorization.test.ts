@@ -143,6 +143,35 @@ describe('server list authority for desktop media', () => {
     await snapshot.read('/api/library/changes');
     expect(snapshot.allows(media, identity, entry)).toBe(false);
   });
+  it.each(['ASSETS', 'LABELS', 'PEOPLE'])(
+    'isolates %s changes but fences epoch and scope resets',
+    async (kind) => {
+      const { snapshot, fetch } = setup();
+      const material = { ...media, libraryMode: 'MATERIAL' as const };
+      const value = changes();
+      const poll = async () => {
+        fetch.mockResolvedValueOnce(Response.json(value));
+        await snapshot.read('/api/library/changes');
+      };
+      await poll();
+      await snapshot.read('/api/photos/assets');
+      fetch.mockResolvedValueOnce(Response.json({ items: [asset({ libraryMode: 'MATERIAL' })] }));
+      await snapshot.read('/api/eagle/assets');
+      expect(snapshot.allows(material, identity, entry)).toBe(true);
+      Object.assign(value.scopes.MATERIAL!, { [kind]: '2' });
+      await poll();
+      expect(snapshot.allows(material, identity, entry)).toBe(false);
+      expect(snapshot.allows(media, identity, entry)).toBe(true);
+      expect(snapshot.allows(media, { ...identity, ownerId: 'other' }, entry)).toBe(false);
+      value.epoch = 'reconnected';
+      await poll();
+      expect(snapshot.allows(media, identity, entry)).toBe(false);
+      await snapshot.read('/api/photos/assets');
+      value.scopes.TEMPORARY = { ASSETS: '1', LABELS: '1', PEOPLE: '1' };
+      await poll();
+      expect(snapshot.allows(media, identity, entry)).toBe(false);
+    },
+  );
   it('rejects late list responses after reset and propagates cancellation without granting', async () => {
     const { snapshot, fetch } = setup();
     let release!: (response: Response) => void;
