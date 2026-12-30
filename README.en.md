@@ -111,8 +111,8 @@ Undo, redo, compare with the original, autosave drafts, and apply settings to a 
 | Platform        | Availability                                                                                                                                                                 |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Web             | Included with the server at `http://localhost:8180` by default                                                                                                               |
-| Windows / macOS | [Source 0.1.12](apps/desktop) · [Older release v0.1.5](https://github.com/Seker800/SekerGallery/releases/tag/v0.1.5) lacks screen capture and support for the current editor |
-| Android         | [Source 0.9.42](apps/android) · No APK on GitHub Releases                                                                                                                    |
+| Windows / macOS | [Source 0.1.13](apps/desktop) · [Older release v0.1.5](https://github.com/Seker800/SekerGallery/releases/tag/v0.1.5) lacks screen capture and support for the current editor |
+| Android         | [Source 0.9.43](apps/android) · No APK on GitHub Releases                                                                                                                    |
 
 <details>
 <summary>Run the desktop client or try the standalone photo editor</summary>
